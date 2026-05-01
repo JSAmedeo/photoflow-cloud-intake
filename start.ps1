@@ -16,5 +16,8 @@ Write-Host "Installing dependencies..."
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 
+$HostAddress = if ($env:API_HOST) { $env:API_HOST } else { "127.0.0.1" }
+$Port = if ($env:API_PORT) { $env:API_PORT } else { "8000" }
+
 Write-Host "Starting PhotoFlow Cloud Intake API..."
-uvicorn app.main:app --reload
+uvicorn app.main:app --host $HostAddress --port $Port --reload

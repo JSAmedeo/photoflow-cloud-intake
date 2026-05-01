@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     app_name: str = "PhotoFlow Cloud Intake"
+    environment: str = "local"
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+    default_venue_id: int = 1
     database_url: str = "sqlite:///./photoflow.db"
     upload_dir: Path = Path("uploads")
 

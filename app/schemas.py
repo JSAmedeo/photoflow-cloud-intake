@@ -12,6 +12,11 @@ class HealthResponse(BaseModel):
 
 class DeviceRegisterRequest(BaseModel):
     venue_id: int = Field(default=1, description="Venue this physical capture device belongs to.")
+    venue_slug: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Stable venue identifier for mobile clients. When provided, it takes precedence over venue_id.",
+    )
     device_uuid: str = Field(..., min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=255)
 
@@ -21,6 +26,7 @@ class DeviceResponse(BaseModel):
 
     device_id: int = Field(validation_alias="id")
     venue_id: int
+    venue_slug: str | None
     device_uuid: str
     display_name: str | None
     registered_at: datetime
@@ -44,6 +50,7 @@ class DeviceSessionResponse(BaseModel):
     session_id: int = Field(validation_alias="id")
     device_id: int
     venue_id: int
+    venue_slug: str | None
     session_code: str | None
     session_key: str | None
     session_key_type: str
@@ -77,6 +84,7 @@ class SessionResponse(BaseModel):
     session_id: int = Field(validation_alias="id")
     device_id: int
     venue_id: int
+    venue_slug: str | None
     session_code: str | None
     session_key: str | None
     session_key_type: str
@@ -88,6 +96,7 @@ class SessionResponse(BaseModel):
 class SessionDeviceSummary(BaseModel):
     device_id: int
     venue_id: int
+    venue_slug: str | None
     device_uuid: str
     display_name: str | None
     session_id: int
@@ -123,6 +132,7 @@ class ManifestPhotoResponse(BaseModel):
     session_id: int
     session_code: str | None
     venue_id: int | None
+    venue_slug: str | None
     device_id: int
     original_filename: str
     capture_code: str | None
@@ -158,6 +168,7 @@ class PhotoResponse(BaseModel):
     session_id: int
     session_code: str | None
     venue_id: int | None
+    venue_slug: str | None
     device_id: int
     original_filename: str
     capture_code: str | None

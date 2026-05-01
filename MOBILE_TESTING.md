@@ -60,7 +60,7 @@ Body:
 
 ```json
 {
-  "venue_id": 1,
+  "venue_slug": "local-test-venue",
   "device_uuid": "android-device-001",
   "display_name": "Main Gate Phone"
 }
@@ -71,15 +71,16 @@ The app should persist:
 ```text
 device_id
 venue_id
+venue_slug
 device_uuid
 ```
 
-### 2. Create Session
+### 2. Upsert Session
 
 When the photographer scans a barcode, create a device session:
 
 ```http
-POST /sessions
+POST /sessions/upsert
 ```
 
 Body:
@@ -95,7 +96,8 @@ Body:
 ```
 
 `session_code` remains accepted for compatibility, but mobile app code should
-use `sessionKey` terminology internally.
+use `sessionKey` terminology internally. Use upsert for normal mobile operation
+so retries return the existing session instead of a duplicate-session conflict.
 
 Different devices may create sessions with the same `session_code`. The same device should not create the same barcode session twice.
 

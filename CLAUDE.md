@@ -176,6 +176,7 @@ and first/last upload timestamps for each device session.
 
 ```http
 POST /sessions
+POST /sessions/upsert
 ```
 
 Example:
@@ -195,6 +196,8 @@ Rules:
 - `device_id` must exist.
 - `session_key` is the preferred request field.
 - `session_code` remains accepted as a compatibility alias.
+- Mobile clients should use `POST /sessions/upsert` during normal operation so
+  retrying an already-created session returns the existing backend session.
 - The same device should not create the same session key twice.
 - Different devices may create sessions with the same session key.
 

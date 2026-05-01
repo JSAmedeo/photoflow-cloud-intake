@@ -26,6 +26,10 @@ class Device(Base):
     sessions: Mapped[list["Session"]] = relationship(back_populates="device")
     photos: Mapped[list["Photo"]] = relationship(back_populates="device")
 
+    @property
+    def venue_slug(self) -> str | None:
+        return self.venue.slug if self.venue else None
+
 
 class Venue(Base):
     __tablename__ = "venues"
@@ -56,6 +60,10 @@ class Session(Base):
     @property
     def venue_id(self) -> int | None:
         return self.device.venue_id if self.device else None
+
+    @property
+    def venue_slug(self) -> str | None:
+        return self.device.venue_slug if self.device else None
 
     @property
     def session_key(self) -> str | None:
@@ -97,3 +105,7 @@ class Photo(Base):
     @property
     def venue_id(self) -> int | None:
         return self.device.venue_id if self.device else None
+
+    @property
+    def venue_slug(self) -> str | None:
+        return self.device.venue_slug if self.device else None

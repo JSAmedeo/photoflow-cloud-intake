@@ -225,6 +225,7 @@ This returns the registered devices known to the local backend.
 
 ```http
 POST /sessions
+POST /sessions/upsert
 ```
 
 Example body:
@@ -238,6 +239,10 @@ Example body:
   "notes": "Main gate capture"
 }
 ```
+
+Mobile clients should prefer `POST /sessions/upsert` for normal capture flow.
+It returns the existing device/session when the same session key has already
+been created, which makes retry handling simpler.
 
 Another device can also create a session for the same barcode:
 

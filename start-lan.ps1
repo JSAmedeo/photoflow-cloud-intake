@@ -4,7 +4,7 @@ $VenvPath = ".venv"
 $PythonExe = Join-Path $VenvPath "Scripts\python.exe"
 $ActivateScript = Join-Path $VenvPath "Scripts\Activate.ps1"
 $LanIp = "192.168.1.144"
-$Port = "8000"
+$Port = if ($env:API_PORT) { $env:API_PORT } else { "8000" }
 
 if (-not (Test-Path $PythonExe)) {
     Write-Host "Creating virtual environment..."

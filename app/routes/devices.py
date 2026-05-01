@@ -6,25 +6,60 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import Device, Venue
 from app.schemas import (DeviceRegisterRequest, DeviceResponse,
                          DeviceSessionResponse)
 
 router = APIRouter(prefix="/devices", tags=["devices"])
-DEFAULT_VENUE_ID = 1
 logger = logging.getLogger(__name__)
 
 
 def ensure_default_venue(db: Session) -> Venue:
-    venue = db.get(Venue, DEFAULT_VENUE_ID)
+    default_venue_id = get_settings().default_venue_id
+    venue = db.get(Venue, default_venue_id)
     if venue:
         return venue
 
-    venue = Venue(id=DEFAULT_VENUE_ID, name="Local Test Venue", slug="local-test-venue")
+    venue = Venue(id=default_venue_id, name="Local Test Venue", slug="local-test-venue")
     db.add(venue)
     db.commit()
     db.refresh(venue)
+    return venue
+
+
+def resolve_registration_venue(payload: DeviceRegisterRequest, db: Session) -> Venue:
+    default_venue_id = get_settings().default_venue_id
+    if payload.venue_slug:
+        venue = db.scalar(select(Venue).where(Venue.slug == payload.venue_slug))
+        if not venue:
+            logger.warning(
+                "Device registration rejected: venue_slug=%s not found device_uuid=%s",
+                payload.venue_slug,
+                payload.device_uuid,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Venue {payload.venue_slug} was not found.",
+            )
+        return venue
+
+    if payload.venue_id == default_venue_id:
+        return ensure_default_venue(db)
+
+    venue = db.get(Venue, payload.venue_id)
+    if not venue:
+        logger.warning(
+            "Device registration rejected: venue_id=%s not found device_uuid=%s",
+            payload.venue_id,
+            payload.device_uuid,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Venue {payload.venue_id} was not found.",
+        )
+
     return venue
 
 
@@ -41,20 +76,7 @@ def list_devices(db: Session = Depends(get_db)) -> list[Device]:
     status_code=status.HTTP_201_CREATED,
 )
 def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db)) -> Device:
-    if payload.venue_id == DEFAULT_VENUE_ID:
-        ensure_default_venue(db)
-
-    venue = db.get(Venue, payload.venue_id)
-    if not venue:
-        logger.warning(
-            "Device registration rejected: venue_id=%s not found device_uuid=%s",
-            payload.venue_id,
-            payload.device_uuid,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Venue {payload.venue_id} was not found.",
-        )
+    venue = resolve_registration_venue(payload, db)
 
     existing = db.scalar(select(Device).where(Device.device_uuid == payload.device_uuid))
     if existing:
@@ -67,7 +89,7 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
         return existing
 
     device = Device(
-        venue_id=payload.venue_id,
+        venue_id=venue.id,
         device_uuid=payload.device_uuid,
         display_name=payload.display_name,
     )
@@ -105,6 +127,7 @@ def list_device_sessions(
                 id=session.id,
                 device_id=session.device_id,
                 venue_id=device.venue_id,
+                venue_slug=device.venue_slug,
                 session_code=session.session_code,
                 session_key=session.session_key,
                 session_key_type=session.session_key_type,

@@ -75,6 +75,7 @@ def build_session_summary(
             SessionDeviceSummary(
                 device_id=session.device_id,
                 venue_id=session.device.venue_id,
+                venue_slug=session.device.venue_slug,
                 device_uuid=session.device.device_uuid,
                 display_name=session.device.display_name,
                 session_id=session.id,
@@ -134,6 +135,7 @@ def build_session_manifest(
             session_id=photo.session_id,
             session_code=photo.session_code,
             venue_id=photo.venue_id,
+            venue_slug=photo.venue_slug,
             device_id=photo.device_id,
             original_filename=photo.original_filename,
             capture_code=photo.capture_code,
@@ -171,8 +173,30 @@ def build_session_manifest(
     )
 
 
-@router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
-def create_session(payload: SessionCreateRequest, db: Session = Depends(get_db)) -> PhotoSession:
+def get_existing_device_session(
+    payload: SessionCreateRequest,
+    db: Session,
+) -> PhotoSession | None:
+    return db.scalar(
+        select(PhotoSession).where(
+            PhotoSession.device_id == payload.device_id,
+            PhotoSession.session_code == payload.session_code,
+        )
+    )
+
+
+def build_session_from_payload(payload: SessionCreateRequest) -> PhotoSession:
+    return PhotoSession(
+        device_id=payload.device_id,
+        session_code=payload.session_code,
+        session_key_type=payload.session_key_type,
+        display_label=payload.display_label or payload.session_code,
+        external_session_id=payload.session_code,
+        notes=payload.notes,
+    )
+
+
+def validate_session_device(payload: SessionCreateRequest, db: Session) -> Device:
     device = db.get(Device, payload.device_id)
     if not device:
         logger.warning("Session creation rejected: missing device_id=%s", payload.device_id)
@@ -181,12 +205,14 @@ def create_session(payload: SessionCreateRequest, db: Session = Depends(get_db))
             detail=f"Device {payload.device_id} was not found.",
         )
 
-    existing = db.scalar(
-        select(PhotoSession).where(
-            PhotoSession.device_id == payload.device_id,
-            PhotoSession.session_code == payload.session_code,
-        )
-    )
+    return device
+
+
+@router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+def create_session(payload: SessionCreateRequest, db: Session = Depends(get_db)) -> PhotoSession:
+    validate_session_device(payload, db)
+
+    existing = get_existing_device_session(payload, db)
     if existing:
         logger.warning(
             "Session creation rejected: duplicate device_id=%s session_code=%s",
@@ -198,19 +224,41 @@ def create_session(payload: SessionCreateRequest, db: Session = Depends(get_db))
             detail="This device already has a session with this barcode.",
         )
 
-    session = PhotoSession(
-        device_id=payload.device_id,
-        session_code=payload.session_code,
-        session_key_type=payload.session_key_type,
-        display_label=payload.display_label or payload.session_code,
-        external_session_id=payload.session_code,
-        notes=payload.notes,
-    )
+    session = build_session_from_payload(payload)
     db.add(session)
     db.commit()
     db.refresh(session)
     logger.info(
         "Created session_id=%s venue_id=%s device_id=%s session_code=%s",
+        session.id,
+        session.venue_id,
+        session.device_id,
+        session.session_code,
+    )
+    return session
+
+
+@router.post("/upsert", response_model=SessionResponse)
+def upsert_session(payload: SessionCreateRequest, db: Session = Depends(get_db)) -> PhotoSession:
+    validate_session_device(payload, db)
+
+    existing = get_existing_device_session(payload, db)
+    if existing:
+        logger.info(
+            "Session upsert reused session_id=%s venue_id=%s device_id=%s session_code=%s",
+            existing.id,
+            existing.venue_id,
+            existing.device_id,
+            existing.session_code,
+        )
+        return existing
+
+    session = build_session_from_payload(payload)
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    logger.info(
+        "Session upsert created session_id=%s venue_id=%s device_id=%s session_code=%s",
         session.id,
         session.venue_id,
         session.device_id,

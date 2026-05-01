@@ -90,6 +90,10 @@ Defaults are defined in `.env` and mirrored in `app/config.py`:
 
 ```text
 APP_NAME=PhotoFlow Cloud Intake
+ENVIRONMENT=local
+API_HOST=127.0.0.1
+API_PORT=8000
+DEFAULT_VENUE_ID=1
 DATABASE_URL=sqlite:///./photoflow.db
 UPLOAD_DIR=uploads
 ```
@@ -111,7 +115,7 @@ Invoke-RestMethod `
   -Method Post `
   -Uri http://127.0.0.1:8000/devices/register `
   -ContentType "application/json" `
-  -Body '{"venue_id":1,"device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device"}'
+  -Body '{"venue_slug":"local-test-venue","device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device"}'
 ```
 
 List venues:
@@ -139,6 +143,19 @@ Invoke-RestMethod `
 
 `session_code` is still accepted for compatibility, but new clients should use
 `session_key` terminology internally.
+
+For normal mobile operation, use the idempotent session upsert endpoint instead:
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://127.0.0.1:8000/sessions/upsert `
+  -ContentType "application/json" `
+  -Body '{"device_id":1,"session_key":"XYZ123456","session_key_type":"barcode","display_label":"XYZ123456"}'
+```
+
+`POST /sessions/upsert` returns the existing device/session when it already
+exists, which makes mobile retry flows simpler.
 
 List sessions for one device:
 
