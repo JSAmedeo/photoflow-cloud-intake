@@ -1,0 +1,254 @@
+# PhotoFlow Cloud Intake
+
+Local-development MVP backend for the PhotoFlow cloud intake workflow:
+
+Camera -> PhotoFlow Mobile -> Cloud API -> Cloud storage/database
+
+This project intentionally starts small. It provides device registration, barcode-backed session creation, photo upload, SQLite metadata storage, and OpenAPI docs. It does not include authentication, billing, deployment, background jobs, Docker, Redis, S3, or a frontend.
+
+## Stack
+
+- Python
+- FastAPI
+- SQLAlchemy
+- SQLite for local development
+- Pydantic
+- Uvicorn
+- python-multipart
+
+## Project Structure
+
+```text
+app/
+  main.py              FastAPI app and startup table creation
+  config.py            Environment-driven settings
+  database.py          SQLAlchemy engine/session setup
+  models.py            Device, Session, and Photo ORM models
+  schemas.py           Pydantic request/response models
+  routes/              API routers by feature area
+  services/storage.py  Local upload storage boundary
+uploads/               Local uploaded image files
+requirements.txt
+.env
+start.ps1
+```
+
+## Setup and Run
+
+From PowerShell:
+
+```powershell
+.\start.ps1
+```
+
+The script creates `.venv` if needed, activates it, installs dependencies, and starts Uvicorn in reload mode.
+
+Manual setup:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+For real Android device testing on the local network:
+
+```powershell
+.\start-lan.ps1
+```
+
+With the current LAN IP, the phone should use:
+
+```text
+http://192.168.1.144:8000
+```
+
+See [MOBILE_TESTING.md](MOBILE_TESTING.md) for the full real-device checklist.
+
+Optional editor tooling:
+
+```powershell
+pip install -r requirements-dev.txt
+```
+
+The API runs at:
+
+```text
+http://127.0.0.1:8000
+```
+
+Swagger/OpenAPI docs are available at:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+## Configuration
+
+Defaults are defined in `.env` and mirrored in `app/config.py`:
+
+```text
+APP_NAME=PhotoFlow Cloud Intake
+DATABASE_URL=sqlite:///./photoflow.db
+UPLOAD_DIR=uploads
+```
+
+The code centralizes database and upload configuration so the MVP can later move from SQLite/local disk to PostgreSQL/object storage with minimal route changes.
+
+## Test the Endpoints
+
+Health check:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+Register a device:
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://127.0.0.1:8000/devices/register `
+  -ContentType "application/json" `
+  -Body '{"venue_id":1,"device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device"}'
+```
+
+List venues:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/venues
+```
+
+List registered devices:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/devices
+```
+
+Create a session after PhotoFlow Mobile scans a barcode. Each device may create
+its own backend session for the same guest barcode:
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://127.0.0.1:8000/sessions `
+  -ContentType "application/json" `
+  -Body '{"device_id":1,"session_key":"XYZ123456","session_key_type":"barcode","display_label":"XYZ123456","notes":"Local MVP test"}'
+```
+
+`session_code` is still accepted for compatibility, but new clients should use
+`session_key` terminology internally.
+
+List sessions for one device:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/devices/1/sessions
+```
+
+PhotoFlow Mobile may upload user-defined filenames. If the filename ends in a
+barcode-style sequence, the API will infer capture metadata:
+
+```text
+XYZ123456_01.jpg
+XYZ123456_02.jpg
+XYZ123456_03.jpg
+```
+
+Upload a photo:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/photos/upload `
+  -F "session_key=XYZ123456" `
+  -F "device_id=1" `
+  -F "file=@C:\path\to\any-user-defined-name.jpg"
+```
+
+`session_code` is also accepted on uploads for compatibility.
+
+Optional form fields can be sent when the app knows the canonical capture
+metadata:
+
+```text
+capture_code=MainGate-Guest-001
+capture_sequence=1
+custom_label=Optional display label
+sort_order=1
+```
+
+If those fields are omitted, the API stores the uploaded filename and uses the
+filename stem as `capture_code`. If the filename ends with `_01`, `_02`, etc.,
+the API also infers `capture_sequence`. `sort_order` controls manifest ordering
+when present. The API does not require `capture_code` to begin with the session
+key, so venues can keep user-configured filename rules.
+
+Successful uploads return both the internal numeric `photo_id` and a public
+`photo_uid`. Use `photo_uid` when retrieving a single file:
+
+```json
+{
+  "photo_id": 3,
+  "photo_uid": "1ae35afec7bb451e885e63fa54175f81",
+  "session_code": "XYZ123456",
+  "capture_code": "any-user-defined-name"
+}
+```
+
+Get a barcode session summary:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456?venue_id=1"
+```
+
+The summary includes total photos, participating devices, first/last upload
+timestamps, and any sequence numbers that appear from more than one upload.
+
+List photos for a session by barcode. This combines photos uploaded by all
+devices that used the same barcode:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456/photos?venue_id=1"
+```
+
+Get a barcode session manifest with summary, devices, photos, and file URLs:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456/manifest?venue_id=1"
+```
+
+Manifest photo entries also include `has_sequence_collision` and
+`sequence_collision_device_ids` so clients can identify allowed duplicate
+sequence numbers across devices.
+
+You can also list photos by the backend numeric session ID:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/sessions/1/photos
+```
+
+Retrieve one uploaded photo file:
+
+```powershell
+curl.exe -L http://127.0.0.1:8000/photos/1ae35afec7bb451e885e63fa54175f81/file --output downloaded-photo.jpg
+```
+
+Uploaded files are saved under:
+
+```text
+uploads/{venue_id}/{session_code}/
+```
+
+The photo metadata stored for each upload includes:
+
+- original filename
+- public photo UID
+- capture code, such as `XYZ123456_01`
+- capture sequence, such as `1`
+- custom label
+- sort order
+- upload timestamp
+- backend session ID
+- barcode session code
+- venue ID
+- device ID
+- saved file path

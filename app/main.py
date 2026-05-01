@@ -1,0 +1,53 @@
+"""FastAPI entry point for PhotoFlow Cloud Intake."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.config import get_settings
+from app.database import create_db_and_tables
+from app.routes import devices, photos, sessions, venues
+from app.schemas import HealthResponse
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    create_db_and_tables()
+    logger.info(
+        "PhotoFlow Cloud Intake started with database_url=%s upload_dir=%s",
+        settings.database_url,
+        settings.upload_dir,
+    )
+    yield
+
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description="Local-development MVP API for PhotoFlow Mobile cloud intake.",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", response_model=HealthResponse, tags=["health"])
+def health() -> HealthResponse:
+    logger.info("Health check requested")
+    return HealthResponse(status="ok", service=settings.app_name)
+
+
+app.include_router(devices.router)
+app.include_router(venues.router)
+app.include_router(sessions.router)
+app.include_router(photos.router)

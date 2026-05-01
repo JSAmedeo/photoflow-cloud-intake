@@ -1,0 +1,169 @@
+"""Pydantic request and response schemas."""
+
+from datetime import datetime
+
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+
+class HealthResponse(BaseModel):
+    status: str
+    service: str
+
+
+class DeviceRegisterRequest(BaseModel):
+    venue_id: int = Field(default=1, description="Venue this physical capture device belongs to.")
+    device_uuid: str = Field(..., min_length=1, max_length=128)
+    display_name: str | None = Field(default=None, max_length=255)
+
+
+class DeviceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    device_id: int = Field(validation_alias="id")
+    venue_id: int
+    device_uuid: str
+    display_name: str | None
+    registered_at: datetime
+
+
+class VenueCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    slug: str = Field(..., min_length=1, max_length=128)
+
+
+class VenueResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    venue_id: int = Field(validation_alias="id")
+    name: str
+    slug: str
+    created_at: datetime
+
+
+class DeviceSessionResponse(BaseModel):
+    session_id: int = Field(validation_alias="id")
+    device_id: int
+    venue_id: int
+    session_code: str | None
+    session_key: str | None
+    session_key_type: str
+    display_label: str | None
+    notes: str | None
+    created_at: datetime
+    photo_count: int
+    first_upload_at: datetime | None
+    last_upload_at: datetime | None
+
+
+class SessionCreateRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    device_id: int
+    session_code: str = Field(
+        ...,
+        validation_alias=AliasChoices("session_key", "session_code", "external_session_id"),
+        min_length=1,
+        max_length=128,
+        description="Logical grouping key for the session, such as a barcode, custom field, or manual key.",
+    )
+    session_key_type: str = Field(default="barcode", max_length=32)
+    display_label: str | None = Field(default=None, max_length=255)
+    notes: str | None = None
+
+
+class SessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    session_id: int = Field(validation_alias="id")
+    device_id: int
+    venue_id: int
+    session_code: str | None
+    session_key: str | None
+    session_key_type: str
+    display_label: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class SessionDeviceSummary(BaseModel):
+    device_id: int
+    venue_id: int
+    device_uuid: str
+    display_name: str | None
+    session_id: int
+    session_key_type: str
+    display_label: str | None
+    photo_count: int
+    first_upload_at: datetime | None
+    last_upload_at: datetime | None
+
+
+class SequenceCollisionSummary(BaseModel):
+    capture_sequence: int
+    photo_count: int
+    device_ids: list[int]
+
+
+class SessionSummaryResponse(BaseModel):
+    venue_id: int
+    session_code: str
+    session_key: str
+    backend_session_count: int
+    device_count: int
+    photo_count: int
+    first_upload_at: datetime | None
+    last_upload_at: datetime | None
+    devices: list[SessionDeviceSummary]
+    sequence_collisions: list[SequenceCollisionSummary]
+
+
+class ManifestPhotoResponse(BaseModel):
+    photo_id: int
+    photo_uid: str
+    session_id: int
+    session_code: str | None
+    venue_id: int | None
+    device_id: int
+    original_filename: str
+    capture_code: str | None
+    capture_sequence: int | None
+    custom_label: str | None
+    sort_order: int | None
+    content_type: str | None
+    uploaded_at: datetime
+    file_url: str
+    has_sequence_collision: bool
+    sequence_collision_device_ids: list[int]
+
+
+class SessionManifestResponse(BaseModel):
+    venue_id: int
+    session_code: str
+    session_key: str
+    backend_session_count: int
+    device_count: int
+    photo_count: int
+    first_upload_at: datetime | None
+    last_upload_at: datetime | None
+    devices: list[SessionDeviceSummary]
+    sequence_collisions: list[SequenceCollisionSummary]
+    photos: list[ManifestPhotoResponse]
+
+
+class PhotoResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    photo_id: int = Field(validation_alias="id")
+    photo_uid: str
+    session_id: int
+    session_code: str | None
+    venue_id: int | None
+    device_id: int
+    original_filename: str
+    capture_code: str | None
+    capture_sequence: int | None
+    custom_label: str | None
+    sort_order: int | None
+    saved_file_path: str
+    content_type: str | None
+    uploaded_at: datetime
