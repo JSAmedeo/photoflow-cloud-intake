@@ -4,7 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
 from app.config import get_settings
 from app.database import create_db_and_tables
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 settings = get_settings()
+api_v1 = APIRouter(prefix="/api/v1")
 
 app = FastAPI(
     title=settings.app_name,
@@ -47,6 +48,21 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", service=settings.app_name)
 
 
+api_v1.add_api_route(
+    "/health",
+    health,
+    methods=["GET"],
+    response_model=HealthResponse,
+    tags=["health"],
+)
+api_v1.include_router(devices.router)
+api_v1.include_router(venues.router)
+api_v1.include_router(sessions.router)
+api_v1.include_router(photos.router)
+
+app.include_router(api_v1)
+
+# Legacy unversioned routes stay available during the mobile MVP transition.
 app.include_router(devices.router)
 app.include_router(venues.router)
 app.include_router(sessions.router)

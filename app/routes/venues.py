@@ -24,8 +24,17 @@ def create_venue(payload: VenueCreateRequest, db: Session = Depends(get_db)) -> 
             status_code=status.HTTP_409_CONFLICT,
             detail="A venue with this slug already exists.",
         )
+    if payload.setup_code:
+        existing_setup_code = db.scalar(
+            select(Venue).where(Venue.setup_code == payload.setup_code)
+        )
+        if existing_setup_code:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A venue with this setup code already exists.",
+            )
 
-    venue = Venue(name=payload.name, slug=payload.slug)
+    venue = Venue(name=payload.name, slug=payload.slug, setup_code=payload.setup_code)
     db.add(venue)
     db.commit()
     db.refresh(venue)

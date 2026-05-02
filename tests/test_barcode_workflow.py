@@ -7,6 +7,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import Headers
+from starlette.responses import Response
 
 from app.config import get_settings
 from app.database import Base
@@ -64,6 +65,7 @@ async def upload_photo(
     return await route_upload_photo(
         device_id=device_id,
         file=file,
+        response=Response(),
         session_code=session_code,
         db=db,
         **kwargs,
@@ -264,7 +266,7 @@ def test_session_manifest_includes_summary_photos_and_file_urls(db: Session) -> 
         main_photo.photo_uid,
         panda_photo.photo_uid,
     }
-    assert all(photo.file_url == f"/photos/{photo.photo_uid}/file" for photo in manifest.photos)
+    assert all(photo.file_url == f"/api/v1/photos/{photo.photo_uid}/file" for photo in manifest.photos)
     assert all(photo.has_sequence_collision for photo in manifest.photos)
     assert all(
         photo.sequence_collision_device_ids == [main_gate.id, panda.id]

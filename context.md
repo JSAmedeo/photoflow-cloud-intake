@@ -158,7 +158,7 @@ XYZ123457_01.jpg -> 1
 ### 1. Health Check
 
 ```http
-GET /health
+GET /api/v1/health
 ```
 
 Expected response:
@@ -173,16 +173,18 @@ Expected response:
 ### 2. Register Device
 
 ```http
-POST /devices/register
+POST /api/v1/devices/register
+POST /api/v1/devices/register-with-setup-code
 ```
 
 Example body:
 
 ```json
 {
-  "venue_id": 1,
+  "venue_slug": "local-test-venue",
   "device_uuid": "main-gate-phone",
-  "display_name": "Main Gate Phone"
+  "display_name": "Main Gate Phone",
+  "station_name": "Main Gate"
 }
 ```
 
@@ -190,7 +192,9 @@ Example response:
 
 ```json
 {
-  "id": 1,
+  "device_id": 1,
+  "venue_id": 1,
+  "venue_slug": "local-test-venue",
   "device_uuid": "main-gate-phone",
   "display_name": "Main Gate Phone",
   "registered_at": "2026-04-30T02:44:35.717618"
@@ -200,8 +204,8 @@ Example response:
 ### 3. List/Create Venues
 
 ```http
-GET /venues
-POST /venues
+GET /api/v1/venues
+POST /api/v1/venues
 ```
 
 The backend creates a default local venue for MVP testing:
@@ -216,7 +220,7 @@ Venue scoping prevents two venues with the same barcode from being combined.
 ### 4. List Devices For Debugging
 
 ```http
-GET /devices
+GET /api/v1/devices
 ```
 
 This returns the registered devices known to the local backend.
@@ -224,8 +228,8 @@ This returns the registered devices known to the local backend.
 ### 5. Create A Device Session For A Barcode
 
 ```http
-POST /sessions
-POST /sessions/upsert
+POST /api/v1/sessions
+POST /api/v1/sessions/upsert
 ```
 
 Example body:
@@ -240,7 +244,7 @@ Example body:
 }
 ```
 
-Mobile clients should prefer `POST /sessions/upsert` for normal capture flow.
+Mobile clients should prefer `POST /api/v1/sessions/upsert` for normal capture flow.
 It returns the existing device/session when the same session key has already
 been created, which makes retry handling simpler.
 
@@ -257,7 +261,7 @@ Another device can also create a session for the same barcode:
 ### 6. List Sessions For One Device
 
 ```http
-GET /devices/1/sessions
+GET /api/v1/devices/1/sessions
 ```
 
 This returns backend sessions created by one physical device, including photo
@@ -266,26 +270,31 @@ counts and first/last upload timestamps.
 ### 7. Upload Photos
 
 ```http
-POST /photos/upload
+POST /api/v1/photos/upload
 ```
 
 Multipart form:
 
 ```text
-session_code=XYZ123457
+session_key=XYZ123457
 device_id=1
 capture_code=XYZ123457_01
 capture_sequence=1
 custom_label=Optional display label
 sort_order=1
+idempotency_key=main-gate-phone:local-photo-001
 file=XYZ123457_01.jpg
 ```
 
 The backend finds the matching backend session by:
 
 ```text
-device_id + session_code
+device_id + session_key
 ```
+
+If a retry sends the same `idempotency_key`, or the same `capture_code` for the
+same backend session, the backend returns the existing photo metadata with
+`200` rather than storing a duplicate.
 
 Then it stores metadata and writes the file to:
 
@@ -303,7 +312,7 @@ photo_uid = public stable file lookup identifier
 ### 8. Retrieve Photos By Barcode
 
 ```http
-GET /sessions/by-code/XYZ123457/photos?venue_id=1
+GET /api/v1/sessions/by-code/XYZ123457/photos?venue_id=1
 ```
 
 This aggregates all photos uploaded by all devices for barcode `XYZ123457`
@@ -312,7 +321,7 @@ within venue `1`.
 ### 9. Retrieve Barcode Session Summary
 
 ```http
-GET /sessions/by-code/XYZ123457?venue_id=1
+GET /api/v1/sessions/by-code/XYZ123457?venue_id=1
 ```
 
 This returns summary information for the barcode group:
@@ -328,7 +337,7 @@ This returns summary information for the barcode group:
 ### 10. Retrieve Barcode Session Manifest
 
 ```http
-GET /sessions/by-code/XYZ123457/manifest?venue_id=1
+GET /api/v1/sessions/by-code/XYZ123457/manifest?venue_id=1
 ```
 
 This returns the summary information plus a photo list where each photo includes
@@ -339,7 +348,7 @@ sequence numbers from different devices without treating them as upload errors.
 ### 11. Retrieve Photos By Internal Backend Session
 
 ```http
-GET /sessions/{session_id}/photos
+GET /api/v1/sessions/{session_id}/photos
 ```
 
 This returns only one backend session row's photos. It is useful for debugging but is less important to the mobile app workflow.
@@ -347,7 +356,7 @@ This returns only one backend session row's photos. It is useful for debugging b
 ### 12. Retrieve One Photo File
 
 ```http
-GET /photos/{photo_uid}/file
+GET /api/v1/photos/{photo_uid}/file
 ```
 
 This returns the uploaded image bytes from local disk for one photo record. It

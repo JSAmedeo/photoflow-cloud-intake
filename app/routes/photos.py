@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import (APIRouter, Depends, File, Form, HTTPException, UploadFile,
-                     status)
+from fastapi import (APIRouter, Depends, File, Form, HTTPException, Response,
+                     UploadFile, status)
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from app.database import get_db
 from app.models import Device, Photo
 from app.models import Session as PhotoSession
 from app.schemas import PhotoResponse
-from app.services.storage import save_upload_file
+from app.services.storage import get_storage_service
 
 router = APIRouter(prefix="/photos", tags=["photos"])
 CAPTURE_FILENAME_PATTERN = re.compile(r"^(?P<session_code>.+)_(?P<sequence>\d+)$")
@@ -36,12 +36,20 @@ def parse_capture_metadata(filename: str) -> tuple[str | None, int | None]:
 async def upload_photo(
     device_id: Annotated[int, Form(...)],
     file: Annotated[UploadFile, File(...)],
+    response: Response,
     session_code: Annotated[str | None, Form()] = None,
     session_key: Annotated[str | None, Form()] = None,
     capture_code: Annotated[str | None, Form()] = None,
     capture_sequence: Annotated[int | None, Form()] = None,
     custom_label: Annotated[str | None, Form()] = None,
     sort_order: Annotated[int | None, Form()] = None,
+    idempotency_key: Annotated[str | None, Form()] = None,
+    local_photo_id: Annotated[str | None, Form()] = None,
+    upload_source_path: Annotated[str | None, Form()] = None,
+    app_version: Annotated[str | None, Form()] = None,
+    device_model: Annotated[str | None, Form()] = None,
+    android_version: Annotated[str | None, Form()] = None,
+    station_name: Annotated[str | None, Form()] = None,
     db: Session = Depends(get_db),
 ) -> Photo:
     resolved_session_code = session_key or session_code
@@ -101,6 +109,23 @@ async def upload_photo(
     resolved_capture_sequence = capture_sequence or inferred_capture_sequence
     resolved_sort_order = sort_order or resolved_capture_sequence
 
+    if idempotency_key:
+        existing_by_idempotency_key = db.scalar(
+            select(Photo).where(
+                Photo.session_id == session.id,
+                Photo.device_id == device_id,
+                Photo.idempotency_key == idempotency_key,
+            )
+        )
+        if existing_by_idempotency_key:
+            logger.info(
+                "Upload retry reused photo_id=%s idempotency_key=%s",
+                existing_by_idempotency_key.id,
+                idempotency_key,
+            )
+            response.status_code = status.HTTP_200_OK
+            return existing_by_idempotency_key
+
     if resolved_capture_sequence is not None and resolved_capture_sequence < 1:
         logger.warning(
             "Upload rejected: invalid sequence device_id=%s session_code=%s sequence=%s",
@@ -120,21 +145,20 @@ async def upload_photo(
         )
     )
     if duplicate:
-        logger.warning(
-            "Upload rejected: duplicate session_id=%s capture_code=%s",
+        logger.info(
+            "Upload retry reused duplicate photo_id=%s session_id=%s capture_code=%s",
+            duplicate.id,
             session.id,
             resolved_capture_code,
         )
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A photo with this capture code already exists for the session.",
-        )
+        response.status_code = status.HTTP_200_OK
+        return duplicate
 
     settings = get_settings()
-    saved_path = await save_upload_file(
-        settings.upload_dir,
-        device.venue_id,
+    storage_service = get_storage_service(settings.upload_dir)
+    saved_path = await storage_service.save_upload(
         file,
+        device.venue_id,
         resolved_session_code,
     )
 
@@ -146,6 +170,13 @@ async def upload_photo(
         capture_sequence=resolved_capture_sequence,
         custom_label=custom_label,
         sort_order=resolved_sort_order,
+        idempotency_key=idempotency_key,
+        local_photo_id=local_photo_id,
+        upload_source_path=upload_source_path,
+        app_version=app_version,
+        device_model=device_model,
+        android_version=android_version,
+        station_name=station_name,
         saved_file_path=str(saved_path),
         content_type=file.content_type,
     )

@@ -13,7 +13,7 @@ Development machine LAN IP:
 API base URL for the Android device:
 
 ```text
-http://192.168.1.144:8000
+http://192.168.1.144:8000/api/v1
 ```
 
 Swagger from another machine on the same Wi-Fi:
@@ -53,7 +53,7 @@ PhotoFlow Mobile should use this API sequence:
 ### 1. Register Device
 
 ```http
-POST /devices/register
+POST /api/v1/devices/register
 ```
 
 Body:
@@ -62,8 +62,24 @@ Body:
 {
   "venue_slug": "local-test-venue",
   "device_uuid": "android-device-001",
-  "display_name": "Main Gate Phone"
+  "display_name": "Main Gate Phone",
+  "app_version": "1.0.0",
+  "device_model": "Pixel Tablet",
+  "android_version": "15",
+  "station_name": "Main Gate"
 }
+```
+
+Future setup-code onboarding is available at:
+
+```http
+POST /api/v1/devices/register-with-setup-code
+```
+
+Local setup code:
+
+```text
+LOCAL-TEST-VENUE
 ```
 
 The app should persist:
@@ -80,7 +96,7 @@ device_uuid
 When the photographer scans a barcode, create a device session:
 
 ```http
-POST /sessions/upsert
+POST /api/v1/sessions/upsert
 ```
 
 Body:
@@ -115,7 +131,7 @@ XYZ123457_03.jpg
 Upload:
 
 ```http
-POST /photos/upload
+POST /api/v1/photos/upload
 ```
 
 Multipart form:
@@ -127,6 +143,13 @@ capture_code=MainGate-Guest-001
 capture_sequence=1
 custom_label=Optional display label
 sort_order=1
+idempotency_key=android-device-001:local-photo-001
+local_photo_id=local-photo-001
+upload_source_path=/device/local/path/photo.jpg
+app_version=1.0.0
+device_model=Pixel Tablet
+android_version=15
+station_name=Main Gate
 file=@any-user-defined-name.jpg
 ```
 
@@ -138,6 +161,9 @@ sequence only when the filename ends in a trailing number such as `_01`.
 `capture_code` does not need to begin with the session key. The app can preserve
 venue-configured filename rules that combine barcode, sequence number, custom
 fields, and separators in any order.
+
+Retries should send the same `idempotency_key`. A repeated upload returns the
+existing photo metadata with `200`; a new upload returns `201`.
 
 The API response includes:
 
@@ -153,6 +179,8 @@ capture_sequence
 custom_label
 sort_order
 saved_file_path
+idempotency_key
+local_photo_id
 ```
 
 The mobile app should persist `photo_uid` for successful uploads.
@@ -160,7 +188,7 @@ The mobile app should persist `photo_uid` for successful uploads.
 ### 4. Fetch Manifest
 
 ```http
-GET /sessions/by-code/XYZ123457/manifest?venue_id=1
+GET /api/v1/sessions/by-code/XYZ123457/manifest?venue_id=1
 ```
 
 The manifest returns:
@@ -176,20 +204,20 @@ file_url for each photo
 ### 5. Retrieve A File
 
 ```http
-GET /photos/{photo_uid}/file
+GET /api/v1/photos/{photo_uid}/file
 ```
 
 Example:
 
 ```text
-GET /photos/1ae35afec7bb451e885e63fa54175f81/file
+GET /api/v1/photos/1ae35afec7bb451e885e63fa54175f81/file
 ```
 
 ## First Real-Device Smoke Test
 
 1. Connect the Android device and development PC to the same Wi-Fi.
 2. Run `.\start-lan.ps1`.
-3. On the Android device, verify `http://192.168.1.144:8000/health`.
+3. On the Android device, verify `http://192.168.1.144:8000/api/v1/health`.
 4. Register the Android device.
 5. Scan or enter barcode `MOBILETEST001`.
 6. Create a session for `MOBILETEST001`.
@@ -197,7 +225,7 @@ GET /photos/1ae35afec7bb451e885e63fa54175f81/file
 8. Upload it. A filename like `MOBILETEST001_01.jpg` is useful but no longer required.
 9. Confirm upload returns `201`.
 10. Confirm the response includes `photo_uid`.
-11. Fetch `GET /sessions/by-code/MOBILETEST001/manifest?venue_id=1`.
+11. Fetch `GET /api/v1/sessions/by-code/MOBILETEST001/manifest?venue_id=1`.
 12. Open the returned `file_url`.
 
 ## Useful Failure Cases
@@ -209,7 +237,7 @@ Expected API errors:
 404 device not found
 422 missing session_key/session_code
 400 non-image content type
-409 duplicate photo from same device/session
+409 duplicate plain session create
 ```
 
 ## Mobile Retry Notes

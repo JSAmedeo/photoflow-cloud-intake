@@ -117,7 +117,7 @@ Barcode-based retrieval aggregates photos across all backend sessions with that 
 ### Health
 
 ```http
-GET /health
+GET /api/v1/health
 ```
 
 Returns basic service status.
@@ -125,7 +125,8 @@ Returns basic service status.
 ### Register Device
 
 ```http
-POST /devices/register
+POST /api/v1/devices/register
+POST /api/v1/devices/register-with-setup-code
 ```
 
 Example:
@@ -143,8 +144,8 @@ Registration is idempotent by `device_uuid`; existing devices are returned.
 ### List/Create Venues
 
 ```http
-GET /venues
-POST /venues
+GET /api/v1/venues
+POST /api/v1/venues
 ```
 
 The app startup creates a default local venue:
@@ -157,7 +158,7 @@ slug = local-test-venue
 ### List Devices
 
 ```http
-GET /devices
+GET /api/v1/devices
 ```
 
 Returns registered devices ordered by internal device ID. This is mainly useful
@@ -166,7 +167,7 @@ for local debugging and Swagger-driven testing.
 ### List Device Sessions
 
 ```http
-GET /devices/{device_id}/sessions
+GET /api/v1/devices/{device_id}/sessions
 ```
 
 Returns backend sessions created by one physical device, including photo counts
@@ -175,8 +176,8 @@ and first/last upload timestamps for each device session.
 ### Create Session
 
 ```http
-POST /sessions
-POST /sessions/upsert
+POST /api/v1/sessions
+POST /api/v1/sessions/upsert
 ```
 
 Example:
@@ -196,7 +197,7 @@ Rules:
 - `device_id` must exist.
 - `session_key` is the preferred request field.
 - `session_code` remains accepted as a compatibility alias.
-- Mobile clients should use `POST /sessions/upsert` during normal operation so
+- Mobile clients should use `POST /api/v1/sessions/upsert` during normal operation so
   retrying an already-created session returns the existing backend session.
 - The same device should not create the same session key twice.
 - Different devices may create sessions with the same session key.
@@ -204,27 +205,29 @@ Rules:
 ### Upload Photo
 
 ```http
-POST /photos/upload
+POST /api/v1/photos/upload
 ```
 
 Multipart form fields:
 
 ```text
-session_code=XYZ123457
+session_key=XYZ123457
 device_id=1
 capture_code=XYZ123457_01
 capture_sequence=1
 custom_label=Optional display label
 sort_order=1
+idempotency_key=android-device-001:local-photo-001
 file=@XYZ123457_01.jpg
 ```
 
 Rules:
 
-- A backend session must exist for that `device_id + session_code`.
+- A backend session must exist for that `device_id + session_key`.
 - Uploaded file content type must be `image/*` when provided.
 - Filenames are user-configurable and do not need to follow a fixed barcode format.
-- Optional `capture_code`, `capture_sequence`, `custom_label`, and `sort_order` form fields may be sent when the mobile app knows canonical capture metadata.
+- Optional capture, ordering, idempotency, and device audit fields may be sent when the mobile app knows canonical metadata.
+- Repeating an upload with the same `idempotency_key`, or the same `capture_code` in the same backend session, returns the existing photo metadata with `200`.
 
 ```text
 {session_code}_{sequence}.jpg
@@ -313,7 +316,7 @@ devices.
 ### List Photos By Internal Session ID
 
 ```http
-GET /sessions/{session_id}/photos
+GET /api/v1/sessions/{session_id}/photos
 ```
 
 This is still available for debugging/internal use and returns photos for one backend session row.
@@ -321,7 +324,7 @@ This is still available for debugging/internal use and returns photos for one ba
 ### Retrieve Photo File
 
 ```http
-GET /photos/{photo_uid}/file
+GET /api/v1/photos/{photo_uid}/file
 ```
 
 Returns the uploaded local file using `FileResponse`. Use `photo_uid` from the

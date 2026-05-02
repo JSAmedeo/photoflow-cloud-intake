@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Device, Venue
 from app.schemas import (DeviceRegisterRequest, DeviceResponse,
-                         DeviceSessionResponse)
+                         DeviceSessionResponse, DeviceSetupCodeRegisterRequest)
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 logger = logging.getLogger(__name__)
@@ -63,6 +63,14 @@ def resolve_registration_venue(payload: DeviceRegisterRequest, db: Session) -> V
     return venue
 
 
+def update_device_metadata(device: Device, payload: DeviceRegisterRequest) -> None:
+    device.display_name = payload.display_name or device.display_name
+    device.app_version = payload.app_version or device.app_version
+    device.device_model = payload.device_model or device.device_model
+    device.android_version = payload.android_version or device.android_version
+    device.station_name = payload.station_name or device.station_name
+
+
 @router.get("", response_model=list[DeviceResponse])
 def list_devices(db: Session = Depends(get_db)) -> list[Device]:
     devices = list(db.scalars(select(Device).order_by(Device.id)).all())
@@ -80,6 +88,9 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
 
     existing = db.scalar(select(Device).where(Device.device_uuid == payload.device_uuid))
     if existing:
+        update_device_metadata(existing, payload)
+        db.commit()
+        db.refresh(existing)
         logger.info(
             "Device registration reused existing device_id=%s venue_id=%s device_uuid=%s",
             existing.id,
@@ -92,6 +103,10 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
         venue_id=venue.id,
         device_uuid=payload.device_uuid,
         display_name=payload.display_name,
+        app_version=payload.app_version,
+        device_model=payload.device_model,
+        android_version=payload.android_version,
+        station_name=payload.station_name,
     )
     db.add(device)
     db.commit()
@@ -104,6 +119,39 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
         device.display_name,
     )
     return device
+
+
+@router.post(
+    "/register-with-setup-code",
+    response_model=DeviceResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_device_with_setup_code(
+    payload: DeviceSetupCodeRegisterRequest,
+    db: Session = Depends(get_db),
+) -> Device:
+    venue = db.scalar(select(Venue).where(Venue.setup_code == payload.setup_code))
+    if not venue:
+        logger.warning(
+            "Device setup-code registration rejected: setup_code=%s device_uuid=%s",
+            payload.setup_code,
+            payload.device_uuid,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Venue setup code was not found.",
+        )
+
+    registration_payload = DeviceRegisterRequest(
+        venue_slug=venue.slug,
+        device_uuid=payload.device_uuid,
+        display_name=payload.display_name,
+        app_version=payload.app_version,
+        device_model=payload.device_model,
+        android_version=payload.android_version,
+        station_name=payload.station_name,
+    )
+    return register_device(registration_payload, db)
 
 
 @router.get("/{device_id}/sessions", response_model=list[DeviceSessionResponse])

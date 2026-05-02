@@ -28,6 +28,7 @@ app/
   routes/              API routers by feature area
   services/storage.py  Local upload storage boundary
 uploads/               Local uploaded image files
+scripts/               Local development utilities
 requirements.txt
 .env
 start.ps1
@@ -84,6 +85,26 @@ Swagger/OpenAPI docs are available at:
 http://127.0.0.1:8000/docs
 ```
 
+Recommended mobile/API paths are versioned under:
+
+```text
+http://127.0.0.1:8000/api/v1
+```
+
+Unversioned routes remain available during the MVP transition.
+
+Reset local test data:
+
+```powershell
+.\scripts\reset-local-dev.ps1
+```
+
+For non-interactive local cleanup:
+
+```powershell
+.\scripts\reset-local-dev.ps1 -Force
+```
+
 ## Configuration
 
 Defaults are defined in `.env` and mirrored in `app/config.py`:
@@ -105,7 +126,7 @@ The code centralizes database and upload configuration so the MVP can later move
 Health check:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
 ```
 
 Register a device:
@@ -113,21 +134,31 @@ Register a device:
 ```powershell
 Invoke-RestMethod `
   -Method Post `
-  -Uri http://127.0.0.1:8000/devices/register `
+  -Uri http://127.0.0.1:8000/api/v1/devices/register `
   -ContentType "application/json" `
-  -Body '{"venue_slug":"local-test-venue","device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device"}'
+  -Body '{"venue_slug":"local-test-venue","device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device","app_version":"1.0.0","device_model":"Pixel Tablet","android_version":"15","station_name":"Main Gate"}'
+```
+
+For future QR/setup-code onboarding, the local default venue also supports:
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://127.0.0.1:8000/api/v1/devices/register-with-setup-code `
+  -ContentType "application/json" `
+  -Body '{"setup_code":"LOCAL-TEST-VENUE","device_uuid":"android-device-001","display_name":"PhotoFlow Mobile Test Device"}'
 ```
 
 List venues:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/venues
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/venues
 ```
 
 List registered devices:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/devices
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/devices
 ```
 
 Create a session after PhotoFlow Mobile scans a barcode. Each device may create
@@ -136,7 +167,7 @@ its own backend session for the same guest barcode:
 ```powershell
 Invoke-RestMethod `
   -Method Post `
-  -Uri http://127.0.0.1:8000/sessions `
+  -Uri http://127.0.0.1:8000/api/v1/sessions `
   -ContentType "application/json" `
   -Body '{"device_id":1,"session_key":"XYZ123456","session_key_type":"barcode","display_label":"XYZ123456","notes":"Local MVP test"}'
 ```
@@ -149,7 +180,7 @@ For normal mobile operation, use the idempotent session upsert endpoint instead:
 ```powershell
 Invoke-RestMethod `
   -Method Post `
-  -Uri http://127.0.0.1:8000/sessions/upsert `
+  -Uri http://127.0.0.1:8000/api/v1/sessions/upsert `
   -ContentType "application/json" `
   -Body '{"device_id":1,"session_key":"XYZ123456","session_key_type":"barcode","display_label":"XYZ123456"}'
 ```
@@ -160,7 +191,7 @@ exists, which makes mobile retry flows simpler.
 List sessions for one device:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/devices/1/sessions
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/devices/1/sessions
 ```
 
 PhotoFlow Mobile may upload user-defined filenames. If the filename ends in a
@@ -175,9 +206,10 @@ XYZ123456_03.jpg
 Upload a photo:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8000/photos/upload `
+curl.exe -X POST http://127.0.0.1:8000/api/v1/photos/upload `
   -F "session_key=XYZ123456" `
   -F "device_id=1" `
+  -F "idempotency_key=android-device-001:local-photo-001" `
   -F "file=@C:\path\to\any-user-defined-name.jpg"
 ```
 
@@ -191,6 +223,13 @@ capture_code=MainGate-Guest-001
 capture_sequence=1
 custom_label=Optional display label
 sort_order=1
+idempotency_key=android-device-001:local-photo-001
+local_photo_id=local-photo-001
+upload_source_path=/device/local/path/photo.jpg
+app_version=1.0.0
+device_model=Pixel Tablet
+android_version=15
+station_name=Main Gate
 ```
 
 If those fields are omitted, the API stores the uploaded filename and uses the
@@ -198,6 +237,10 @@ filename stem as `capture_code`. If the filename ends with `_01`, `_02`, etc.,
 the API also infers `capture_sequence`. `sort_order` controls manifest ordering
 when present. The API does not require `capture_code` to begin with the session
 key, so venues can keep user-configured filename rules.
+
+If a retry sends the same `idempotency_key`, or the same `capture_code` for the
+same backend session, the API returns the existing photo metadata with `200`
+instead of storing a second copy. New uploads still return `201`.
 
 Successful uploads return both the internal numeric `photo_id` and a public
 `photo_uid`. Use `photo_uid` when retrieving a single file:
@@ -214,7 +257,7 @@ Successful uploads return both the internal numeric `photo_id` and a public
 Get a barcode session summary:
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456?venue_id=1"
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/sessions/by-code/XYZ123456?venue_id=1"
 ```
 
 The summary includes total photos, participating devices, first/last upload
@@ -224,13 +267,13 @@ List photos for a session by barcode. This combines photos uploaded by all
 devices that used the same barcode:
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456/photos?venue_id=1"
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/sessions/by-code/XYZ123456/photos?venue_id=1"
 ```
 
 Get a barcode session manifest with summary, devices, photos, and file URLs:
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:8000/sessions/by-code/XYZ123456/manifest?venue_id=1"
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/sessions/by-code/XYZ123456/manifest?venue_id=1"
 ```
 
 Manifest photo entries also include `has_sequence_collision` and
@@ -240,13 +283,13 @@ sequence numbers across devices.
 You can also list photos by the backend numeric session ID:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/sessions/1/photos
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/sessions/1/photos
 ```
 
 Retrieve one uploaded photo file:
 
 ```powershell
-curl.exe -L http://127.0.0.1:8000/photos/1ae35afec7bb451e885e63fa54175f81/file --output downloaded-photo.jpg
+curl.exe -L http://127.0.0.1:8000/api/v1/photos/1ae35afec7bb451e885e63fa54175f81/file --output downloaded-photo.jpg
 ```
 
 Uploaded files are saved under:
@@ -269,3 +312,10 @@ The photo metadata stored for each upload includes:
 - venue ID
 - device ID
 - saved file path
+- idempotency key
+- local photo ID
+- upload source path
+- app version
+- device model
+- Android version
+- station name

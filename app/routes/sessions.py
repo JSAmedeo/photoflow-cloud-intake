@@ -16,6 +16,7 @@ from app.schemas import (ManifestPhotoResponse, PhotoResponse,
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
+PHOTO_FILE_URL_PREFIX = "/api/v1/photos"
 
 
 def sort_photos_by_capture_sequence(photos: list[Photo]) -> list[Photo]:
@@ -142,9 +143,16 @@ def build_session_manifest(
             capture_sequence=photo.capture_sequence,
             custom_label=photo.custom_label,
             sort_order=photo.sort_order,
+            idempotency_key=photo.idempotency_key,
+            local_photo_id=photo.local_photo_id,
+            upload_source_path=photo.upload_source_path,
+            app_version=photo.app_version,
+            device_model=photo.device_model,
+            android_version=photo.android_version,
+            station_name=photo.station_name,
             content_type=photo.content_type,
             uploaded_at=photo.uploaded_at,
-            file_url=f"/photos/{photo.photo_uid}/file",
+            file_url=f"{PHOTO_FILE_URL_PREFIX}/{photo.photo_uid}/file",
             has_sequence_collision=(
                 photo.capture_sequence in collision_device_ids_by_sequence
                 if photo.capture_sequence is not None

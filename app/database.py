@@ -57,6 +57,18 @@ def apply_sqlite_schema_updates() -> None:
             )
         )
 
+        venue_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(venues)"))
+        }
+        if "setup_code" not in venue_columns:
+            connection.execute(text("ALTER TABLE venues ADD COLUMN setup_code VARCHAR(128)"))
+        connection.execute(
+            text(
+                "UPDATE venues SET setup_code = 'LOCAL-TEST-VENUE' "
+                "WHERE id = 1 AND setup_code IS NULL"
+            )
+        )
+
         device_columns = {
             row[1] for row in connection.execute(text("PRAGMA table_info(devices)"))
         }
@@ -65,6 +77,16 @@ def apply_sqlite_schema_updates() -> None:
                 text("ALTER TABLE devices ADD COLUMN venue_id INTEGER DEFAULT 1")
             )
             connection.execute(text("UPDATE devices SET venue_id = 1 WHERE venue_id IS NULL"))
+        for column_name, column_type in {
+            "app_version": "VARCHAR(64)",
+            "device_model": "VARCHAR(128)",
+            "android_version": "VARCHAR(64)",
+            "station_name": "VARCHAR(128)",
+        }.items():
+            if column_name not in device_columns:
+                connection.execute(
+                    text(f"ALTER TABLE devices ADD COLUMN {column_name} {column_type}")
+                )
 
         session_columns = {
             row[1] for row in connection.execute(text("PRAGMA table_info(sessions)"))
@@ -107,3 +129,16 @@ def apply_sqlite_schema_updates() -> None:
             connection.execute(text("ALTER TABLE photos ADD COLUMN custom_label VARCHAR(255)"))
         if "sort_order" not in photo_columns:
             connection.execute(text("ALTER TABLE photos ADD COLUMN sort_order INTEGER"))
+        for column_name, column_type in {
+            "idempotency_key": "VARCHAR(128)",
+            "local_photo_id": "VARCHAR(128)",
+            "upload_source_path": "VARCHAR(1024)",
+            "app_version": "VARCHAR(64)",
+            "device_model": "VARCHAR(128)",
+            "android_version": "VARCHAR(64)",
+            "station_name": "VARCHAR(128)",
+        }.items():
+            if column_name not in photo_columns:
+                connection.execute(
+                    text(f"ALTER TABLE photos ADD COLUMN {column_name} {column_type}")
+                )

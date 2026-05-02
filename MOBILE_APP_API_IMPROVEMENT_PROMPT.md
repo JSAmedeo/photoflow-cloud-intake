@@ -44,7 +44,7 @@ Add a configurable Cloud Intake API base URL setting.
 For local LAN testing, the current development API is:
 
 ```text
-http://192.168.1.144:8000
+http://192.168.1.144:8000/api/v1
 ```
 
 The app should support debug cleartext HTTP for local testing only. Production
@@ -63,6 +63,7 @@ Persist these values locally:
 - `photoUid`, returned after each successful upload
 - upload state per photo: `pending`, `uploading`, `uploaded`, `failed`
 - retry count and last error for failed uploads
+- `idempotencyKey` per local photo upload attempt, stable across retries
 
 Use `sessionKey` in app code. The backend still accepts `session_code` for
 compatibility, but new app code should prefer `session_key`.
@@ -75,7 +76,7 @@ Call this once on startup if no `deviceId` is stored, and also expose a manual
 "test connection/register device" action in settings.
 
 ```http
-POST /devices/register
+POST /api/v1/devices/register
 ```
 
 Body:
@@ -84,8 +85,24 @@ Body:
 {
   "venue_slug": "local-test-venue",
   "device_uuid": "<stable-device-uuid>",
-  "display_name": "PhotoFlow Device"
+  "display_name": "PhotoFlow Device",
+  "app_version": "<app-version>",
+  "device_model": "<android-device-model>",
+  "android_version": "<android-version>",
+  "station_name": "<optional station name>"
 }
+```
+
+The backend also supports setup-code registration for future QR onboarding:
+
+```http
+POST /api/v1/devices/register-with-setup-code
+```
+
+Local setup code:
+
+```text
+LOCAL-TEST-VENUE
 ```
 
 Store from response:
@@ -100,7 +117,7 @@ Store from response:
 When a user starts a new capture session and scans or enters a session key, call:
 
 ```http
-POST /sessions/upsert
+POST /api/v1/sessions/upsert
 ```
 
 Body:
@@ -131,7 +148,7 @@ Store from response:
 After capture and local rename, enqueue the photo for upload.
 
 ```http
-POST /photos/upload
+POST /api/v1/photos/upload
 ```
 
 Multipart fields:
@@ -143,6 +160,13 @@ capture_code=<app-generated capture identifier or filename stem>
 capture_sequence=<sequence number when available>
 custom_label=<optional app display label>
 sort_order=<preferred manifest ordering when available>
+idempotency_key=<stable per-photo retry key>
+local_photo_id=<app database photo id if available>
+upload_source_path=<local source path if safe/useful>
+app_version=<app-version>
+device_model=<android-device-model>
+android_version=<android-version>
+station_name=<optional station name>
 file=@<renamed photo file>
 ```
 
@@ -153,8 +177,10 @@ Rules:
 - `capture_sequence` is optional.
 - `custom_label` is optional.
 - `sort_order` is optional.
+- `idempotency_key` is optional but strongly recommended.
 - `capture_code` does not need to start with the barcode/session key.
 - Preserve the app’s user-configured filename when uploading.
+- Send the same `idempotency_key` whenever retrying the same local photo.
 
 Store from successful response:
 
@@ -165,6 +191,8 @@ Store from successful response:
 - `capture_code`
 - `capture_sequence`
 - `uploaded_at`
+- `idempotency_key`
+- `local_photo_id`
 
 Mark the local photo upload state as `uploaded`.
 
@@ -173,7 +201,7 @@ Mark the local photo upload state as `uploaded`.
 To verify the cloud session or show cloud-side contents:
 
 ```http
-GET /sessions/by-code/{sessionKey}/manifest?venue_id={venueId}
+GET /api/v1/sessions/by-code/{sessionKey}/manifest?venue_id={venueId}
 ```
 
 The manifest combines photos from all devices at the same venue that used the
@@ -190,28 +218,32 @@ Implement a local upload queue:
 - Failed uploads keep the local file path, retry count, and last error.
 - Retry with backoff when network returns or user taps retry.
 - Treat `POST /sessions/upsert` as safe to call before every upload batch.
-- If upload returns `409 duplicate photo`, fetch the manifest and reconcile
-  before blindly retrying.
+- If an upload retry returns `200`, treat the returned photo metadata as the
+  successful cloud record for that local photo.
+- `409` is still possible for duplicate plain session creation, but normal
+  mobile code should use `/sessions/upsert`.
 - Never delete the local photo just because upload failed.
 
 ## Expected Error Handling
 
 Handle these statuses:
 
-- `200` from `/health`, `/sessions/upsert`, manifest, file retrieval
+- `200` from `/health`, `/sessions/upsert`, manifest, file retrieval, or
+  idempotent upload retry
 - `201` from `/devices/register`, `/sessions`, `/photos/upload`
 - `400` for non-image upload or invalid sequence
 - `404` for missing device/session/venue
-- `409` for duplicate photo or duplicate plain session create
+- `409` for duplicate plain session create
 - `422` for missing required fields
 
 ## Definition of Done
 
 - App can register a device against `local-test-venue`.
-- App can test connection to `http://192.168.1.144:8000/health`.
+- App can test connection to `http://192.168.1.144:8000/api/v1/health`.
 - App can start a session using `POST /sessions/upsert`.
 - App preserves user-configured file naming.
 - App uploads photos using `session_key`.
+- App sends a stable `idempotency_key` per local photo retry.
 - App stores returned `photo_uid`.
 - App can fetch and display or log the session manifest.
 - App has a basic retry queue for failed uploads.

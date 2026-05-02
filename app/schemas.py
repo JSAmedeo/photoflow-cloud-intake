@@ -19,6 +19,20 @@ class DeviceRegisterRequest(BaseModel):
     )
     device_uuid: str = Field(..., min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=255)
+    app_version: str | None = Field(default=None, max_length=64)
+    device_model: str | None = Field(default=None, max_length=128)
+    android_version: str | None = Field(default=None, max_length=64)
+    station_name: str | None = Field(default=None, max_length=128)
+
+
+class DeviceSetupCodeRegisterRequest(BaseModel):
+    setup_code: str = Field(..., min_length=1, max_length=128)
+    device_uuid: str = Field(..., min_length=1, max_length=128)
+    display_name: str | None = Field(default=None, max_length=255)
+    app_version: str | None = Field(default=None, max_length=64)
+    device_model: str | None = Field(default=None, max_length=128)
+    android_version: str | None = Field(default=None, max_length=64)
+    station_name: str | None = Field(default=None, max_length=128)
 
 
 class DeviceResponse(BaseModel):
@@ -29,12 +43,17 @@ class DeviceResponse(BaseModel):
     venue_slug: str | None
     device_uuid: str
     display_name: str | None
+    app_version: str | None
+    device_model: str | None
+    android_version: str | None
+    station_name: str | None
     registered_at: datetime
 
 
 class VenueCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     slug: str = Field(..., min_length=1, max_length=128)
+    setup_code: str | None = Field(default=None, max_length=128)
 
 
 class VenueResponse(BaseModel):
@@ -43,6 +62,7 @@ class VenueResponse(BaseModel):
     venue_id: int = Field(validation_alias="id")
     name: str
     slug: str
+    setup_code: str | None
     created_at: datetime
 
 
@@ -139,6 +159,13 @@ class ManifestPhotoResponse(BaseModel):
     capture_sequence: int | None
     custom_label: str | None
     sort_order: int | None
+    idempotency_key: str | None
+    local_photo_id: str | None
+    upload_source_path: str | None
+    app_version: str | None
+    device_model: str | None
+    android_version: str | None
+    station_name: str | None
     content_type: str | None
     uploaded_at: datetime
     file_url: str
@@ -175,6 +202,13 @@ class PhotoResponse(BaseModel):
     capture_sequence: int | None
     custom_label: str | None
     sort_order: int | None
+    idempotency_key: str | None
+    local_photo_id: str | None
+    upload_source_path: str | None
+    app_version: str | None
+    device_model: str | None
+    android_version: str | None
+    station_name: str | None
     saved_file_path: str
     content_type: str | None
     uploaded_at: datetime

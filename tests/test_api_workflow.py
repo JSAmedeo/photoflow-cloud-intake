@@ -25,7 +25,14 @@ def client(tmp_path, monkeypatch) -> Generator[TestClient, None, None]:
     testing_session = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
     seed_session = testing_session()
-    seed_session.add(Venue(id=1, name="Local Test Venue", slug="local-test-venue"))
+    seed_session.add(
+        Venue(
+            id=1,
+            name="Local Test Venue",
+            slug="local-test-venue",
+            setup_code="LOCAL-TEST-VENUE",
+        )
+    )
     seed_session.commit()
     seed_session.close()
 
@@ -47,12 +54,12 @@ def client(tmp_path, monkeypatch) -> Generator[TestClient, None, None]:
 
 
 def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
-    health = client.get("/health")
+    health = client.get("/api/v1/health")
     assert health.status_code == 200
     assert health.json()["status"] == "ok"
 
     device_response = client.post(
-        "/devices/register",
+        "/api/v1/devices/register",
         json={
             "venue_slug": "local-test-venue",
             "device_uuid": "mobile-device-001",
@@ -70,8 +77,8 @@ def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
         "session_key_type": "barcode",
         "display_label": "XYZHTTP001",
     }
-    created_session_response = client.post("/sessions/upsert", json=session_payload)
-    existing_session_response = client.post("/sessions/upsert", json=session_payload)
+    created_session_response = client.post("/api/v1/sessions/upsert", json=session_payload)
+    existing_session_response = client.post("/api/v1/sessions/upsert", json=session_payload)
 
     assert created_session_response.status_code == 200
     assert existing_session_response.status_code == 200
@@ -81,7 +88,7 @@ def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
     )
 
     upload_response = client.post(
-        "/photos/upload",
+        "/api/v1/photos/upload",
         data={
             "session_key": "XYZHTTP001",
             "device_id": str(device["device_id"]),
@@ -100,14 +107,14 @@ def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
     assert uploaded_photo["venue_slug"] == "local-test-venue"
 
     manifest_response = client.get(
-        "/sessions/by-code/XYZHTTP001/manifest",
+        "/api/v1/sessions/by-code/XYZHTTP001/manifest",
         params={"venue_id": 1},
     )
     assert manifest_response.status_code == 200
     manifest = manifest_response.json()
     assert manifest["photo_count"] == 1
     assert manifest["devices"][0]["device_uuid"] == "mobile-device-001"
-    assert manifest["photos"][0]["file_url"] == f"/photos/{uploaded_photo['photo_uid']}/file"
+    assert manifest["photos"][0]["file_url"] == f"/api/v1/photos/{uploaded_photo['photo_uid']}/file"
 
     file_response = client.get(manifest["photos"][0]["file_url"])
     assert file_response.status_code == 200
@@ -119,14 +126,75 @@ def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
 
 def test_create_session_still_rejects_duplicate_without_upsert(client: TestClient) -> None:
     device_response = client.post(
-        "/devices/register",
+        "/api/v1/devices/register",
         json={"venue_slug": "local-test-venue", "device_uuid": "mobile-device-002"},
     )
     device_id = device_response.json()["device_id"]
 
     payload = {"device_id": device_id, "session_key": "XYZHTTP002"}
-    first_response = client.post("/sessions", json=payload)
-    duplicate_response = client.post("/sessions", json=payload)
+    first_response = client.post("/api/v1/sessions", json=payload)
+    duplicate_response = client.post("/api/v1/sessions", json=payload)
 
     assert first_response.status_code == 201
     assert duplicate_response.status_code == 409
+
+
+def test_setup_code_registration_and_idempotent_upload_retry(client: TestClient) -> None:
+    device_response = client.post(
+        "/api/v1/devices/register-with-setup-code",
+        json={
+            "setup_code": "LOCAL-TEST-VENUE",
+            "device_uuid": "mobile-device-003",
+            "display_name": "Panda Phone",
+            "app_version": "1.2.3",
+            "device_model": "Pixel Tablet",
+            "android_version": "15",
+            "station_name": "Panda Encounter",
+        },
+    )
+    assert device_response.status_code == 201
+    device = device_response.json()
+    assert device["venue_slug"] == "local-test-venue"
+    assert device["app_version"] == "1.2.3"
+    assert device["station_name"] == "Panda Encounter"
+
+    session_response = client.post(
+        "/api/v1/sessions/upsert",
+        json={"device_id": device["device_id"], "session_key": "XYZHTTP003"},
+    )
+    assert session_response.status_code == 200
+
+    upload_payload = {
+        "session_key": "XYZHTTP003",
+        "device_id": str(device["device_id"]),
+        "capture_code": "phone-local-capture-001",
+        "capture_sequence": "1",
+        "idempotency_key": "mobile-device-003:local-photo-001",
+        "local_photo_id": "local-photo-001",
+        "upload_source_path": "/storage/photos/local-photo-001.jpg",
+        "app_version": "1.2.3",
+        "device_model": "Pixel Tablet",
+        "android_version": "15",
+        "station_name": "Panda Encounter",
+    }
+    first_upload = client.post(
+        "/api/v1/photos/upload",
+        data=upload_payload,
+        files={"file": ("panda_custom_001.jpg", b"image bytes", "image/jpeg")},
+    )
+    retry_upload = client.post(
+        "/api/v1/photos/upload",
+        data=upload_payload,
+        files={"file": ("panda_custom_001.jpg", b"image bytes", "image/jpeg")},
+    )
+
+    assert first_upload.status_code == 201
+    assert retry_upload.status_code == 200
+    assert retry_upload.json()["photo_uid"] == first_upload.json()["photo_uid"]
+    assert retry_upload.json()["idempotency_key"] == "mobile-device-003:local-photo-001"
+    assert retry_upload.json()["local_photo_id"] == "local-photo-001"
+
+
+def test_legacy_unversioned_routes_still_work_during_transition(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
