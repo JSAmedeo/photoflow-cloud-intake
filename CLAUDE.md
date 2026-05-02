@@ -321,6 +321,9 @@ GET /api/v1/sessions/{session_id}/photos
 
 This is still available for debugging/internal use and returns photos for one backend session row.
 
+Manifest responses include `sequence_gaps` so the app/backend can diagnose
+missing capture sequence numbers without renumbering or rejecting uploads.
+
 ### Retrieve Photo File
 
 ```http

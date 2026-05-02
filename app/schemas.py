@@ -133,6 +133,12 @@ class SequenceCollisionSummary(BaseModel):
     device_ids: list[int]
 
 
+class SequenceGapSummary(BaseModel):
+    start_sequence: int
+    end_sequence: int
+    missing_sequences: list[int]
+
+
 class SessionSummaryResponse(BaseModel):
     venue_id: int
     session_code: str
@@ -144,6 +150,7 @@ class SessionSummaryResponse(BaseModel):
     last_upload_at: datetime | None
     devices: list[SessionDeviceSummary]
     sequence_collisions: list[SequenceCollisionSummary]
+    sequence_gaps: list[SequenceGapSummary]
 
 
 class ManifestPhotoResponse(BaseModel):
@@ -184,6 +191,7 @@ class SessionManifestResponse(BaseModel):
     last_upload_at: datetime | None
     devices: list[SessionDeviceSummary]
     sequence_collisions: list[SequenceCollisionSummary]
+    sequence_gaps: list[SequenceGapSummary]
     photos: list[ManifestPhotoResponse]
 
 

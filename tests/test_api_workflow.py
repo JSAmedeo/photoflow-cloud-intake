@@ -113,6 +113,7 @@ def test_real_http_mobile_intake_workflow(client: TestClient) -> None:
     assert manifest_response.status_code == 200
     manifest = manifest_response.json()
     assert manifest["photo_count"] == 1
+    assert manifest["sequence_gaps"] == []
     assert manifest["devices"][0]["device_uuid"] == "mobile-device-001"
     assert manifest["photos"][0]["file_url"] == f"/api/v1/photos/{uploaded_photo['photo_uid']}/file"
 

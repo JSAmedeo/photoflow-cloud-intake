@@ -10,9 +10,10 @@ from app.database import get_db
 from app.models import Device, Photo
 from app.models import Session as PhotoSession
 from app.schemas import (ManifestPhotoResponse, PhotoResponse,
-                         SequenceCollisionSummary, SessionCreateRequest,
-                         SessionDeviceSummary, SessionManifestResponse,
-                         SessionResponse, SessionSummaryResponse)
+                         SequenceCollisionSummary, SequenceGapSummary,
+                         SessionCreateRequest, SessionDeviceSummary,
+                         SessionManifestResponse, SessionResponse,
+                         SessionSummaryResponse)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
@@ -103,6 +104,24 @@ def build_session_summary(
         for sequence, sequence_photos in sorted(sequence_groups.items())
         if len(sequence_photos) > 1
     ]
+    observed_sequences = sorted(sequence_groups)
+    sequence_gaps = []
+    if observed_sequences:
+        start_sequence = observed_sequences[0]
+        end_sequence = observed_sequences[-1]
+        missing_sequences = [
+            sequence
+            for sequence in range(start_sequence, end_sequence + 1)
+            if sequence not in sequence_groups
+        ]
+        if missing_sequences:
+            sequence_gaps.append(
+                SequenceGapSummary(
+                    start_sequence=start_sequence,
+                    end_sequence=end_sequence,
+                    missing_sequences=missing_sequences,
+                )
+            )
 
     return SessionSummaryResponse(
         venue_id=venue_id,
@@ -115,6 +134,7 @@ def build_session_summary(
         last_upload_at=max(uploaded_times) if uploaded_times else None,
         devices=sorted(device_summaries, key=lambda item: item.device_id),
         sequence_collisions=sequence_collisions,
+        sequence_gaps=sequence_gaps,
     )
 
 
@@ -177,6 +197,7 @@ def build_session_manifest(
         last_upload_at=summary.last_upload_at,
         devices=summary.devices,
         sequence_collisions=summary.sequence_collisions,
+        sequence_gaps=summary.sequence_gaps,
         photos=manifest_photos,
     )
 

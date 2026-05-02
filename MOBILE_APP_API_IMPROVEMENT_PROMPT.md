@@ -208,6 +208,10 @@ The manifest combines photos from all devices at the same venue that used the
 same session key. This is intentional: one guest barcode may be photographed by
 multiple venue phones.
 
+Read `sequence_gaps` from the manifest. If it contains missing sequence values,
+surface that as a diagnostic/upload-queue issue rather than renumbering photos.
+For example, if the backend received `1, 2, 4, 5`, it will report missing `3`.
+
 ## Retry and Offline Behavior
 
 Implement a local upload queue:

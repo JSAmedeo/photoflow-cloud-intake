@@ -196,10 +196,15 @@ The manifest returns:
 ```text
 summary counts
 participating devices
+sequence gaps
 sequence collisions
 photo metadata
 file_url for each photo
 ```
+
+`sequence_gaps` is a diagnostic. If the manifest reports missing sequence `3`,
+the backend is saying it received nearby sequence numbers but did not receive a
+photo marked as sequence `3`.
 
 ### 5. Retrieve A File
 

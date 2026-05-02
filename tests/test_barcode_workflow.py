@@ -233,6 +233,7 @@ def test_session_summary_reports_devices_counts_and_sequence_collisions(
     assert summary.sequence_collisions[0].capture_sequence == 1
     assert summary.sequence_collisions[0].photo_count == 2
     assert summary.sequence_collisions[0].device_ids == [main_gate.id, panda.id]
+    assert summary.sequence_gaps == []
 
 
 def test_session_manifest_includes_summary_photos_and_file_urls(db: Session) -> None:
@@ -274,6 +275,27 @@ def test_session_manifest_includes_summary_photos_and_file_urls(db: Session) -> 
     )
     assert len(manifest.sequence_collisions) == 1
     assert manifest.sequence_collisions[0].capture_sequence == 1
+    assert manifest.sequence_gaps == []
+
+
+def test_session_manifest_reports_sequence_gaps(db: Session) -> None:
+    device = register_device(
+        DeviceRegisterRequest(device_uuid="main-gate-phone", display_name="Main Gate"),
+        db,
+    )
+    create_session(SessionCreateRequest(device_id=device.id, session_code="XYZ123457"), db)
+
+    asyncio.run(upload_photo("XYZ123457", device.id, make_upload("XYZ123457_01.jpg"), db))
+    asyncio.run(upload_photo("XYZ123457", device.id, make_upload("XYZ123457_02.jpg"), db))
+    asyncio.run(upload_photo("XYZ123457", device.id, make_upload("XYZ123457_04.jpg"), db))
+    asyncio.run(upload_photo("XYZ123457", device.id, make_upload("XYZ123457_05.jpg"), db))
+
+    manifest = get_session_manifest_by_code("XYZ123457", device.venue_id, db)
+
+    assert len(manifest.sequence_gaps) == 1
+    assert manifest.sequence_gaps[0].start_sequence == 1
+    assert manifest.sequence_gaps[0].end_sequence == 5
+    assert manifest.sequence_gaps[0].missing_sequences == [3]
 
 
 def test_upload_accepts_user_defined_filename_format(db: Session) -> None:

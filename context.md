@@ -344,6 +344,8 @@ This returns the summary information plus a photo list where each photo includes
 its public `photo_uid` and a relative `file_url`. Each photo also includes
 per-photo sequence collision metadata so clients can highlight duplicate
 sequence numbers from different devices without treating them as upload errors.
+The manifest also reports `sequence_gaps`, such as missing `3` when the backend
+received sequence numbers `1, 2, 4, 5`.
 
 ### 11. Retrieve Photos By Internal Backend Session
 

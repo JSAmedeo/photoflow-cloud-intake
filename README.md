@@ -105,6 +105,12 @@ For non-interactive local cleanup:
 .\scripts\reset-local-dev.ps1 -Force
 ```
 
+Inspect a local session manifest from PowerShell:
+
+```powershell
+.\scripts\inspect-session.ps1 -SessionKey MOBILEV1TEST001
+```
+
 ## Configuration
 
 Defaults are defined in `.env` and mirrored in `app/config.py`:
@@ -279,6 +285,10 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/v1/sessions/by-code/XYZ123456/manif
 Manifest photo entries also include `has_sequence_collision` and
 `sequence_collision_device_ids` so clients can identify allowed duplicate
 sequence numbers across devices.
+
+Manifest responses also include `sequence_gaps`. A gap means the backend saw a
+range such as `1, 2, 4, 5` and reports `3` as missing. This is a diagnostic for
+the mobile app/upload queue; the backend does not invent or renumber photos.
 
 You can also list photos by the backend numeric session ID:
 
