@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     default_venue_id: int = 1
     database_url: str = "sqlite:///./photoflow.db"
     upload_dir: Path = Path("uploads")
+    lan_ip: str = ""
     api_key: str = Field(
         default="",
         validation_alias=AliasChoices("PHOTOFLOW_API_KEY", "API_KEY"),
