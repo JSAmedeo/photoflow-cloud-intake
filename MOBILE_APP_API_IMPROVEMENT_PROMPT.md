@@ -50,6 +50,17 @@ http://192.168.1.144:8000/api/v1
 The app should support debug cleartext HTTP for local testing only. Production
 builds should be ready to use HTTPS.
 
+Add an optional Cloud Intake API key setting. When non-blank, send it on Cloud
+Intake requests:
+
+```http
+X-PhotoFlow-Api-Key: <configured-api-key>
+```
+
+The backend leaves health checks open, but sending the header there is also
+acceptable. A `401` response means the app API key does not match the backend
+staging key.
+
 ## Required Mobile Data Model
 
 Persist these values locally:
@@ -181,6 +192,8 @@ Rules:
 - `capture_code` does not need to start with the barcode/session key.
 - Preserve the app’s user-configured filename when uploading.
 - Send the same `idempotency_key` whenever retrying the same local photo.
+- Send the same `local_photo_id` whenever retrying the same local photo. The
+  backend treats it as a secondary retry key within the same device/session.
 
 Store from successful response:
 
@@ -224,6 +237,9 @@ Implement a local upload queue:
 - Treat `POST /sessions/upsert` as safe to call before every upload batch.
 - If an upload retry returns `200`, treat the returned photo metadata as the
   successful cloud record for that local photo.
+- A retry with the same `local_photo_id` should also be treated as successful
+  when the backend returns `200`, even if the app did not send an
+  `idempotency_key`.
 - `409` is still possible for duplicate plain session creation, but normal
   mobile code should use `/sessions/upsert`.
 - Never delete the local photo just because upload failed.
@@ -244,6 +260,7 @@ Handle these statuses:
 
 - App can register a device against `local-test-venue`.
 - App can test connection to `http://192.168.1.144:8000/api/v1/health`.
+- App sends `X-PhotoFlow-Api-Key` when the Cloud API key setting is non-blank.
 - App can start a session using `POST /sessions/upsert`.
 - App preserves user-configured file naming.
 - App uploads photos using `session_key`.

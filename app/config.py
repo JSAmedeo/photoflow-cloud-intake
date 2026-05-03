@@ -8,6 +8,7 @@ storage can later be replaced with PostgreSQL and object storage cleanly.
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +22,11 @@ class Settings(BaseSettings):
     default_venue_id: int = 1
     database_url: str = "sqlite:///./photoflow.db"
     upload_dir: Path = Path("uploads")
+    api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("PHOTOFLOW_API_KEY", "API_KEY"),
+        description="Optional shared staging key required by protected API routes when set.",
+    )
 
 
 @lru_cache

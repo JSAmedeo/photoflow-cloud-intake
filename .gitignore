@@ -12,3 +12,5 @@ photoflow.db
 
 uploads/*
 !uploads/.gitkeep
+
+backups/

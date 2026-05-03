@@ -4,12 +4,13 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
 from app.config import get_settings
 from app.database import create_db_and_tables
 from app.routes import devices, photos, sessions, venues
 from app.schemas import HealthResponse
+from app.security import require_api_key
 
 logging.basicConfig(
     level=logging.INFO,
@@ -55,15 +56,17 @@ api_v1.add_api_route(
     response_model=HealthResponse,
     tags=["health"],
 )
-api_v1.include_router(devices.router)
-api_v1.include_router(venues.router)
-api_v1.include_router(sessions.router)
-api_v1.include_router(photos.router)
+protected_route_dependencies = [Depends(require_api_key)]
+
+api_v1.include_router(devices.router, dependencies=protected_route_dependencies)
+api_v1.include_router(venues.router, dependencies=protected_route_dependencies)
+api_v1.include_router(sessions.router, dependencies=protected_route_dependencies)
+api_v1.include_router(photos.router, dependencies=protected_route_dependencies)
 
 app.include_router(api_v1)
 
 # Legacy unversioned routes stay available during the mobile MVP transition.
-app.include_router(devices.router)
-app.include_router(venues.router)
-app.include_router(sessions.router)
-app.include_router(photos.router)
+app.include_router(devices.router, dependencies=protected_route_dependencies)
+app.include_router(venues.router, dependencies=protected_route_dependencies)
+app.include_router(sessions.router, dependencies=protected_route_dependencies)
+app.include_router(photos.router, dependencies=protected_route_dependencies)

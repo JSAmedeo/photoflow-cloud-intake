@@ -32,6 +32,48 @@ def parse_capture_metadata(filename: str) -> tuple[str | None, int | None]:
     return stem, int(match.group("sequence"))
 
 
+def find_existing_photo_for_retry(
+    db: Session,
+    session_id: int,
+    device_id: int,
+    idempotency_key: str | None,
+    local_photo_id: str | None,
+) -> Photo | None:
+    if idempotency_key:
+        existing_by_idempotency_key = db.scalar(
+            select(Photo).where(
+                Photo.session_id == session_id,
+                Photo.device_id == device_id,
+                Photo.idempotency_key == idempotency_key,
+            )
+        )
+        if existing_by_idempotency_key:
+            logger.info(
+                "Upload retry reused photo_id=%s idempotency_key=%s",
+                existing_by_idempotency_key.id,
+                idempotency_key,
+            )
+            return existing_by_idempotency_key
+
+    if local_photo_id:
+        existing_by_local_photo_id = db.scalar(
+            select(Photo).where(
+                Photo.session_id == session_id,
+                Photo.device_id == device_id,
+                Photo.local_photo_id == local_photo_id,
+            )
+        )
+        if existing_by_local_photo_id:
+            logger.info(
+                "Upload retry reused photo_id=%s local_photo_id=%s",
+                existing_by_local_photo_id.id,
+                local_photo_id,
+            )
+            return existing_by_local_photo_id
+
+    return None
+
+
 @router.post("/upload", response_model=PhotoResponse, status_code=status.HTTP_201_CREATED)
 async def upload_photo(
     device_id: Annotated[int, Form(...)],
@@ -109,22 +151,16 @@ async def upload_photo(
     resolved_capture_sequence = capture_sequence or inferred_capture_sequence
     resolved_sort_order = sort_order or resolved_capture_sequence
 
-    if idempotency_key:
-        existing_by_idempotency_key = db.scalar(
-            select(Photo).where(
-                Photo.session_id == session.id,
-                Photo.device_id == device_id,
-                Photo.idempotency_key == idempotency_key,
-            )
-        )
-        if existing_by_idempotency_key:
-            logger.info(
-                "Upload retry reused photo_id=%s idempotency_key=%s",
-                existing_by_idempotency_key.id,
-                idempotency_key,
-            )
-            response.status_code = status.HTTP_200_OK
-            return existing_by_idempotency_key
+    existing_retry_photo = find_existing_photo_for_retry(
+        db,
+        session.id,
+        device_id,
+        idempotency_key,
+        local_photo_id,
+    )
+    if existing_retry_photo:
+        response.status_code = status.HTTP_200_OK
+        return existing_retry_photo
 
     if resolved_capture_sequence is not None and resolved_capture_sequence < 1:
         logger.warning(

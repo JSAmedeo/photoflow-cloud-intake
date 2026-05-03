@@ -4,22 +4,33 @@ Use this checklist to test PhotoFlow Cloud Intake from a real Android device run
 
 ## LAN API Address
 
-Development machine LAN IP:
+Development backend LAN IP:
 
 ```text
-192.168.1.144
+Use the IP printed by .\start-lan.ps1
 ```
 
 API base URL for the Android device:
 
 ```text
-http://192.168.1.144:8000/api/v1
+http://SERVER_LAN_IP:8000/api/v1
 ```
+
+For local development, `PHOTOFLOW_API_KEY` may be blank on the backend and the
+app API key setting may also be blank. For LAN staging, set
+`PHOTOFLOW_API_KEY` on the backend and enter the same value in PhotoFlow Mobile
+Settings -> Cloud API. Protected requests then use:
+
+```text
+X-PhotoFlow-Api-Key: your-staging-secret
+```
+
+`GET /api/v1/health` remains open so the app can still test basic connectivity.
 
 Swagger from another machine on the same Wi-Fi:
 
 ```text
-http://192.168.1.144:8000/docs
+http://SERVER_LAN_IP:8000/docs
 ```
 
 ## Start The API For Phone Testing
@@ -30,6 +41,12 @@ From PowerShell:
 .\start-lan.ps1
 ```
 
+If the server has multiple network adapters, pass the intended LAN address:
+
+```powershell
+.\start-lan.ps1 -LanIp "192.168.1.50"
+```
+
 This starts Uvicorn with:
 
 ```text
@@ -37,6 +54,23 @@ This starts Uvicorn with:
 ```
 
 If the phone cannot connect, check Windows Firewall and allow Python/Uvicorn on private networks.
+
+For a dedicated LAN backend machine, prefer durable paths outside the repo in
+`.env`:
+
+```text
+DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
+UPLOAD_DIR=C:/PhotoFlowData/uploads
+LAN_IP=192.168.1.50
+PHOTOFLOW_API_KEY=your-staging-secret
+```
+
+Back up the current SQLite database and uploaded files before large testing
+sessions or repo updates:
+
+```powershell
+.\scripts\backup-local-dev.ps1
+```
 
 ## Mobile Contract
 
@@ -162,8 +196,10 @@ sequence only when the filename ends in a trailing number such as `_01`.
 venue-configured filename rules that combine barcode, sequence number, custom
 fields, and separators in any order.
 
-Retries should send the same `idempotency_key`. A repeated upload returns the
-existing photo metadata with `200`; a new upload returns `201`.
+Retries should send the same `idempotency_key` and `local_photo_id`. A repeated
+upload returns the existing photo metadata with `200`; a new upload returns
+`201`. If the Android queue loses or omits the idempotency key, the backend also
+uses `local_photo_id` as a same-device/session retry key.
 
 The API response includes:
 
@@ -222,7 +258,7 @@ GET /api/v1/photos/1ae35afec7bb451e885e63fa54175f81/file
 
 1. Connect the Android device and development PC to the same Wi-Fi.
 2. Run `.\start-lan.ps1`.
-3. On the Android device, verify `http://192.168.1.144:8000/api/v1/health`.
+3. On the Android device, verify `http://SERVER_LAN_IP:8000/api/v1/health`.
 4. Register the Android device.
 5. Scan or enter barcode `MOBILETEST001`.
 6. Create a session for `MOBILETEST001`.
@@ -232,6 +268,63 @@ GET /api/v1/photos/1ae35afec7bb451e885e63fa54175f81/file
 10. Confirm the response includes `photo_uid`.
 11. Fetch `GET /api/v1/sessions/by-code/MOBILETEST001/manifest?venue_id=1`.
 12. Open the returned `file_url`.
+
+## Step 1: Upload Queue Smoke Test
+
+Before testing from Android, you can verify the backend queue/idempotency
+contract from PowerShell:
+
+```powershell
+.\scripts\smoke-mobile-queue.ps1
+```
+
+If the backend has `PHOTOFLOW_API_KEY` configured, pass the same key:
+
+```powershell
+.\scripts\smoke-mobile-queue.ps1 -ApiKey "your-staging-secret"
+```
+
+Run it while the API is already running. It verifies:
+
+1. `GET /health` returns `200`.
+2. Device registration returns `201`.
+3. Session upsert returns the active backend session.
+4. First upload returns `201`.
+5. Retry with the same `idempotency_key` returns `200` and the same `photo_uid`.
+6. Retry with the same `local_photo_id` and no `idempotency_key` returns `200` and the same `photo_uid`.
+7. Manifest photo count remains `1`.
+
+Then repeat the same behavior from PhotoFlow Mobile:
+
+1. Capture or select one photo.
+2. Queue it as `pending`.
+3. Upload it and mark it `uploaded` only after a `201` response.
+4. Force retry the same local queue item with the same `idempotency_key`.
+5. Confirm the API returns `200` with the same `photo_uid`.
+6. Force retry the same local queue item with the same `local_photo_id`.
+7. Confirm the API returns `200` with the same `photo_uid`.
+8. Fetch the manifest and confirm that photo appears once.
+
+## Step 2: Mobile API Contract Lock
+
+Treat this as the contract PhotoFlow Mobile should use before we move to LAN
+staging:
+
+1. API base URL ends with `/api/v1`.
+2. API key setting sends `X-PhotoFlow-Api-Key` when configured.
+3. Device registration uses `venue_slug`, `device_uuid`, app/device metadata,
+   and optional `station_name`.
+4. Mobile stores `device_id`, `venue_id`, `venue_slug`, and `device_uuid`.
+5. Session creation uses `POST /sessions/upsert`.
+6. Mobile code uses `sessionKey`/`session_key` terminology for new work.
+7. Uploads send `session_key`, `device_id`, original renamed file,
+   `idempotency_key`, and `local_photo_id`.
+8. Uploads preserve venue-configured filenames and do not depend on one fixed
+   barcode filename pattern.
+9. Mobile stores `photo_uid` from successful upload responses.
+10. `201` means new upload stored; `200` means retry reused an existing upload.
+11. `401` means the staging API key is missing or incorrect.
+12. Manifest is fetched by `sessionKey` plus `venueId`.
 
 ## Useful Failure Cases
 
@@ -250,3 +343,10 @@ Expected API errors:
 For the first real-device test, manual retry is fine.
 
 Soon after, PhotoFlow Mobile should queue failed uploads locally and retry when the network is available. A successful upload should be marked by storing the returned `photo_uid`.
+
+Queue/idempotency cases to verify from Android:
+
+1. Upload a new queued photo and confirm `201`.
+2. Retry the same queued photo with the same `idempotency_key` and confirm `200` with the same `photo_uid`.
+3. Retry the same queued photo with the same `local_photo_id` and no `idempotency_key` and confirm `200` with the same `photo_uid`.
+4. Fetch the manifest and confirm the retried local photo appears once.

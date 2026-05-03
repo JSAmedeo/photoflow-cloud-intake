@@ -31,6 +31,7 @@ uploads/               Local uploaded image files
 scripts/               Local development utilities
 requirements.txt
 .env
+.env.example
 start.ps1
 ```
 
@@ -59,10 +60,12 @@ For real Android device testing on the local network:
 .\start-lan.ps1
 ```
 
-With the current LAN IP, the phone should use:
+The script binds Uvicorn to `0.0.0.0`, reads `API_PORT` and optional `LAN_IP`
+from `.env`, and prints the phone-ready API URL. If the machine has multiple
+network adapters, you can pass the server IP explicitly:
 
-```text
-http://192.168.1.144:8000
+```powershell
+.\start-lan.ps1 -LanIp "192.168.1.50"
 ```
 
 See [MOBILE_TESTING.md](MOBILE_TESTING.md) for the full real-device checklist.
@@ -105,6 +108,12 @@ For non-interactive local cleanup:
 .\scripts\reset-local-dev.ps1 -Force
 ```
 
+Back up local SQLite metadata and uploads:
+
+```powershell
+.\scripts\backup-local-dev.ps1
+```
+
 Inspect a local session manifest from PowerShell:
 
 ```powershell
@@ -113,7 +122,8 @@ Inspect a local session manifest from PowerShell:
 
 ## Configuration
 
-Defaults are defined in `.env` and mirrored in `app/config.py`:
+Copy `.env.example` to `.env` for local settings. Defaults are mirrored in
+`app/config.py`:
 
 ```text
 APP_NAME=PhotoFlow Cloud Intake
@@ -123,9 +133,33 @@ API_PORT=8000
 DEFAULT_VENUE_ID=1
 DATABASE_URL=sqlite:///./photoflow.db
 UPLOAD_DIR=uploads
+PHOTOFLOW_API_KEY=
 ```
 
 The code centralizes database and upload configuration so the MVP can later move from SQLite/local disk to PostgreSQL/object storage with minimal route changes.
+
+For a dedicated LAN development backend, keep durable data outside the git
+working tree:
+
+```text
+DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
+UPLOAD_DIR=C:/PhotoFlowData/uploads
+LAN_IP=192.168.1.50
+PHOTOFLOW_API_KEY=your-staging-secret
+```
+
+Create the `C:\PhotoFlowData` folder on the server machine before the first
+run. This keeps repo updates and local resets separate from useful LAN test
+uploads.
+
+`PHOTOFLOW_API_KEY` is optional for local development. When set, protected API
+routes require this request header:
+
+```text
+X-PhotoFlow-Api-Key: your-staging-secret
+```
+
+`GET /api/v1/health` remains open for connectivity checks.
 
 ## Test the Endpoints
 
@@ -133,6 +167,14 @@ Health check:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
+```
+
+When `PHOTOFLOW_API_KEY` is configured, include the staging key on protected
+requests:
+
+```powershell
+$headers = @{ "X-PhotoFlow-Api-Key" = "your-staging-secret" }
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/venues -Headers $headers
 ```
 
 Register a device:
@@ -244,9 +286,10 @@ the API also infers `capture_sequence`. `sort_order` controls manifest ordering
 when present. The API does not require `capture_code` to begin with the session
 key, so venues can keep user-configured filename rules.
 
-If a retry sends the same `idempotency_key`, or the same `capture_code` for the
-same backend session, the API returns the existing photo metadata with `200`
-instead of storing a second copy. New uploads still return `201`.
+If a retry sends the same `idempotency_key`, the same `local_photo_id`, or the
+same `capture_code` for the same backend session, the API returns the existing
+photo metadata with `200` instead of storing a second copy. New uploads still
+return `201`.
 
 Successful uploads return both the internal numeric `photo_id` and a public
 `photo_uid`. Use `photo_uid` when retrieving a single file:
