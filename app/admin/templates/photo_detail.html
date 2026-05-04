@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Photo {{ photo.photo_uid }}</h1>
+  <p><a href="{{ file_url }}">Open original file</a></p>
+</section>
+<section class="photo-layout">
+  <div class="photo-preview">
+    <img src="{{ file_url }}" alt="">
+  </div>
+  <div class="details">
+    <h2>Metadata</h2>
+    <dl>
+      <dt>Photo UID</dt><dd>{{ photo.photo_uid }}</dd>
+      <dt>Session Key</dt><dd><a href="/admin/sessions/{{ photo.session_key }}?venue_id={{ photo.venue_id }}">{{ photo.session_key }}</a></dd>
+      <dt>Venue ID</dt><dd>{{ photo.venue_id }}</dd>
+      <dt>Device ID</dt><dd><a href="/admin/devices/{{ photo.device_id }}">{{ photo.device_id }}</a></dd>
+      <dt>Station Name</dt><dd>{{ photo.station_name or photo.device.station_name or "" }}</dd>
+      <dt>Original Filename</dt><dd>{{ photo.original_filename }}</dd>
+      <dt>Capture Code</dt><dd>{{ photo.capture_code or "" }}</dd>
+      <dt>Capture Sequence</dt><dd>{{ photo.capture_sequence or "" }}</dd>
+      <dt>Custom Label</dt><dd>{{ photo.custom_label or "" }}</dd>
+      <dt>Sort Order</dt><dd>{{ photo.sort_order or "" }}</dd>
+      <dt>Idempotency Key</dt><dd>{{ photo.idempotency_key or "" }}</dd>
+      <dt>Local Photo ID</dt><dd>{{ photo.local_photo_id or "" }}</dd>
+      <dt>Upload Source Path</dt><dd>{{ photo.upload_source_path or "" }}</dd>
+      <dt>App Version</dt><dd>{{ photo.app_version or "" }}</dd>
+      <dt>Device Model</dt><dd>{{ photo.device_model or "" }}</dd>
+      <dt>Android Version</dt><dd>{{ photo.android_version or "" }}</dd>
+      <dt>Content Type</dt><dd>{{ photo.content_type or "" }}</dd>
+      <dt>Saved File Path</dt><dd>{{ photo.saved_file_path }}</dd>
+      <dt>Uploaded At</dt><dd>{{ photo.uploaded_at }}</dd>
+      <dt>Direct File Link</dt><dd><a href="{{ file_url }}">{{ file_url }}</a></dd>
+    </dl>
+  </div>
+</section>
+{% endblock %}

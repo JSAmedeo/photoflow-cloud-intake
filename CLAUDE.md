@@ -515,20 +515,44 @@ download.
 - Do not add cloud deployment, object storage, or full auth unless requested.
 - Do not weaken upload validation or retry/idempotency behavior.
 
-## Phase 3 In Progress
+## Phase 3 Complete
 
-Phase 3, Real-World LAN Simulation and Debug Visibility, has been implemented
-locally on top of the Phase 2 baseline and is awaiting commit/push, LAN pull,
-backend restart, and LAN simulation validation.
+Phase 3, Real-World LAN Simulation and Debug Visibility, is complete, pushed,
+deployed to the LAN host, and validated against the dedicated backend at
+`192.168.20.40`.
 
-Local Phase 3 validation:
+Phase 3 commits:
 
 ```text
-pytest: 72 passed
-PowerShell syntax check: OK
+751ba0ee6ebec8437b8f702915d4e4fb7bd3cd7b Add Phase 3 LAN simulation tooling
+0c0a9ad Fix concurrent simulation curl arguments
+2f307c1 Avoid stale default simulation sessions
 ```
 
-Phase 3 adds:
+Validated Phase 3 results:
+
+```text
+local pytest: 72 passed
+LAN host pytest: 72 passed
+PowerShell syntax check: OK
+multi-device simulation: PASS
+retry/failure simulation: PASS
+30-minute long-run validation: PASS
+```
+
+Long-run LAN validation completed successfully:
+
+```text
+Cycles completed: 30
+Uploads attempted: 120
+Uploads succeeded: 120
+Failures: 0
+Final photo count: 217
+Final disk free bytes: 31938654208
+Result: PASS
+```
+
+Phase 3 added:
 
 - protected `/api/v1/debug/*` JSON inspection endpoints
 - upload `X-Request-ID` support and request ID lifecycle logging
@@ -538,11 +562,26 @@ Phase 3 adds:
 - Phase 3 pytest coverage
 - Phase 3 acceptance checklist
 
-After these changes are pushed, pull them on `192.168.20.40`, fully restart the
-backend process, run pytest on the LAN host, and then run the Phase 3 simulation
-scripts against `http://192.168.20.40:8000/api/v1`.
+Important Phase 3 script fixes during LAN validation:
 
-## Near-Term Development Direction
+- fixed concurrent simulation curl argument construction
+- made the default multi-device simulation session key timestamped to avoid
+  stale manifest counts across repeated runs
+
+## Phase 4 Preparation
+
+Phase 4 should start from the current LAN-validated baseline. Continue using
+the locked workflow:
+
+```text
+develop locally
+-> commit/push
+-> pull on 192.168.20.40
+-> restart backend
+-> test from LAN/mobile
+```
+
+Do not assume the backend is running on the main development machine.
 
 Likely next work:
 
@@ -551,7 +590,9 @@ Likely next work:
 - Add tests for any failures found during LAN testing.
 - Use `/api/v1/status` and the smoke script for first-pass diagnostics before
   deeper debugging.
-- Use `/api/v1/debug/*` for JSON inspection after Phase 3 is deployed.
+- Use `/api/v1/debug/*` for JSON inspection during Android and simulation tests.
+- Keep the Phase 3 simulation scripts as regression checks before larger
+  changes.
 - Keep the API contract stable before public cloud testing.
 - Defer PostgreSQL/object storage/cloud hosting until LAN development proves the
   capture/upload contract.

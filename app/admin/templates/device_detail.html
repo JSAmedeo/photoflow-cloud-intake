@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Device {{ device.id }}</h1>
+  <p>{{ device.display_name or device.device_uuid }}</p>
+</section>
+<section class="details">
+  <h2>Device Info</h2>
+  <dl>
+    <dt>Device ID</dt><dd>{{ device.id }}</dd>
+    <dt>Venue ID</dt><dd>{{ device.venue_id }}</dd>
+    <dt>Venue Slug</dt><dd>{{ device.venue_slug or "" }}</dd>
+    <dt>Device UUID</dt><dd>{{ device.device_uuid }}</dd>
+    <dt>Display Name</dt><dd>{{ device.display_name or "" }}</dd>
+    <dt>Station Name</dt><dd>{{ device.station_name or "" }}</dd>
+    <dt>App Version</dt><dd>{{ device.app_version or "" }}</dd>
+    <dt>Device Model</dt><dd>{{ device.device_model or "" }}</dd>
+    <dt>Android Version</dt><dd>{{ device.android_version or "" }}</dd>
+    <dt>Registered</dt><dd>{{ device.registered_at }}</dd>
+    <dt>Last Session</dt><dd>{{ last_activity.last_session_created_at or "none" }}</dd>
+    <dt>Last Upload</dt><dd>{{ last_activity.last_photo_uploaded_at or "none" }}</dd>
+  </dl>
+</section>
+<section>
+  <h2>Recent Sessions</h2>
+  <table>
+    <thead><tr><th>Created</th><th>Session</th><th>Photos</th><th>Last Upload</th></tr></thead>
+    <tbody>
+      {% for session in recent_sessions %}
+      <tr>
+        <td>{{ session.created_at }}</td>
+        <td><a href="/admin/sessions/{{ session.session_key }}?venue_id={{ session.venue_id }}">{{ session.session_key }}</a></td>
+        <td>{{ session.photo_count }}</td>
+        <td>{{ session.last_upload_at or "" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">No sessions found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section>
+  <h2>Recent Uploads</h2>
+  <table>
+    <thead><tr><th>Uploaded</th><th>Photo</th><th>Session</th><th>Capture</th><th>Filename</th></tr></thead>
+    <tbody>
+      {% for photo in recent_uploads %}
+      <tr>
+        <td>{{ photo.uploaded_at }}</td>
+        <td><a href="/admin/photos/{{ photo.photo_uid }}">{{ photo.photo_uid }}</a></td>
+        <td><a href="/admin/sessions/{{ photo.session_key }}?venue_id={{ photo.venue_id }}">{{ photo.session_key }}</a></td>
+        <td>{{ photo.capture_code or "" }} {{ photo.capture_sequence or "" }}</td>
+        <td>{{ photo.original_filename }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5">No uploads found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

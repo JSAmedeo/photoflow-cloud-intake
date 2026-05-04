@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Devices</h1>
+  <p>Registered Android capture devices.</p>
+</section>
+<form class="inline-search" action="/admin/devices/search" method="get">
+  <input name="device_id" type="number" min="1" placeholder="device id" required>
+  <button type="submit">Open</button>
+</form>
+<table>
+  <thead>
+    <tr>
+      <th>ID</th><th>Venue</th><th>UUID</th><th>Name</th><th>Station</th><th>App</th><th>Model</th><th>Android</th><th>Registered</th><th>Last Activity</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in devices %}
+    <tr>
+      <td><a href="/admin/devices/{{ row.device.id }}">{{ row.device.id }}</a></td>
+      <td>{{ row.device.venue_id }}</td>
+      <td>{{ row.device.device_uuid }}</td>
+      <td>{{ row.device.display_name or "" }}</td>
+      <td>{{ row.device.station_name or "" }}</td>
+      <td>{{ row.device.app_version or "" }}</td>
+      <td>{{ row.device.device_model or "" }}</td>
+      <td>{{ row.device.android_version or "" }}</td>
+      <td>{{ row.device.registered_at }}</td>
+      <td>{{ row.last_photo_uploaded_at or row.last_session_created_at or "" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10">No devices found.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Status</h1>
+  <p>{{ status.api_base_url }}</p>
+</section>
+
+{% if status.warnings %}
+<section class="warning-box">
+  <h2>Warnings</h2>
+  <ul>
+    {% for warning in status.warnings %}
+    <li>{{ warning }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="details">
+  <h2>Service</h2>
+  <dl>
+    <dt>Status</dt><dd>{{ status.status }}</dd>
+    <dt>Environment</dt><dd>{{ status.environment }}</dd>
+    <dt>API Base URL</dt><dd>{{ status.api_base_url }}</dd>
+  </dl>
+  <h2>Database</h2>
+  <dl>
+    <dt>Database URL</dt><dd>{{ status.database.database_url_safe }}</dd>
+    <dt>Database Exists</dt><dd>{{ status.database.database_exists }}</dd>
+  </dl>
+  <h2>Storage</h2>
+  <dl>
+    <dt>Upload Directory</dt><dd>{{ status.storage.upload_dir }}</dd>
+    <dt>Upload Directory Exists</dt><dd>{{ status.storage.upload_dir_exists }}</dd>
+    <dt>Upload Writable</dt><dd>{{ status.storage.upload_dir_writable }}</dd>
+    <dt>Disk Total</dt><dd>{{ status.storage.disk_total_bytes | filesizeformat }}</dd>
+    <dt>Disk Used</dt><dd>{{ status.storage.disk_used_bytes | filesizeformat }}</dd>
+    <dt>Disk Free</dt><dd>{{ status.storage.disk_free_bytes | filesizeformat }}</dd>
+  </dl>
+  <h2>Counts</h2>
+  <dl>
+    <dt>Venues</dt><dd>{{ status.counts.venues }}</dd>
+    <dt>Devices</dt><dd>{{ status.counts.devices }}</dd>
+    <dt>Sessions</dt><dd>{{ status.counts.sessions }}</dd>
+    <dt>Photos</dt><dd>{{ status.counts.photos }}</dd>
+  </dl>
+  <h2>Activity</h2>
+  <dl>
+    <dt>Last Device Registered</dt><dd>{{ status.activity.last_device_registered_at or "none" }}</dd>
+    <dt>Last Session Created</dt><dd>{{ status.activity.last_session_created_at or "none" }}</dd>
+    <dt>Last Photo Uploaded</dt><dd>{{ status.activity.last_photo_uploaded_at or "none" }}</dd>
+  </dl>
+</section>
+{% endblock %}

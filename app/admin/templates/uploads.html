@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Recent Uploads</h1>
+  <p>Showing up to {{ limit }} uploaded photos.</p>
+</section>
+<table>
+  <thead>
+    <tr>
+      <th>Uploaded</th>
+      <th>Preview</th>
+      <th>Photo UID</th>
+      <th>Session</th>
+      <th>Venue</th>
+      <th>Device</th>
+      <th>Station</th>
+      <th>Filename</th>
+      <th>Capture</th>
+      <th>Type</th>
+      <th>File</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for photo in uploads %}
+    <tr>
+      <td>{{ photo.uploaded_at }}</td>
+      <td><img class="thumb" src="/api/v1/photos/{{ photo.photo_uid }}/file" alt=""></td>
+      <td><a href="/admin/photos/{{ photo.photo_uid }}">{{ photo.photo_uid }}</a></td>
+      <td><a href="/admin/sessions/{{ photo.session_key }}?venue_id={{ photo.venue_id }}">{{ photo.session_key }}</a></td>
+      <td>{{ photo.venue_id }}</td>
+      <td><a href="/admin/devices/{{ photo.device_id }}">{{ photo.device_id }}</a></td>
+      <td>{{ photo.station_name or "" }}</td>
+      <td>{{ photo.original_filename }}</td>
+      <td>{{ photo.capture_code or "" }} {{ photo.capture_sequence or "" }}</td>
+      <td>{{ photo.content_type or "" }}</td>
+      <td><a href="/api/v1/photos/{{ photo.photo_uid }}/file">file</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="11">No uploads found.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

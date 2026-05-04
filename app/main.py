@@ -8,10 +8,14 @@ from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 
+from app.admin import routes as admin_routes
 from app.config import get_settings
 from app.database import create_db_and_tables
-from app.routes import debug, devices, photos, sessions, status as status_route, venues
+from app.routes import debug, devices, photos, sessions
+from app.routes import status as status_route
+from app.routes import venues
 from app.schemas import HealthResponse
 from app.security import require_api_key
 
@@ -99,6 +103,12 @@ api_v1.include_router(debug.router, dependencies=protected_route_dependencies)
 api_v1.include_router(status_route.router)
 
 app.include_router(api_v1)
+app.mount(
+    "/admin/static",
+    StaticFiles(directory="app/admin/static"),
+    name="admin_static",
+)
+app.include_router(admin_routes.router)
 
 # Legacy unversioned routes stay available during the mobile MVP transition.
 app.include_router(devices.router, dependencies=protected_route_dependencies)

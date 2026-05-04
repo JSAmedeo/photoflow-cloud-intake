@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Session {{ manifest.session_key }}</h1>
+  <p>Venue {{ manifest.venue_id }} · {{ manifest.photo_count }} photos · {{ manifest.device_count }} devices</p>
+</section>
+
+<section class="metric-grid">
+  <div><span>Backend Sessions</span><strong>{{ manifest.backend_session_count }}</strong></div>
+  <div><span>Devices</span><strong>{{ manifest.device_count }}</strong></div>
+  <div><span>Photos</span><strong>{{ manifest.photo_count }}</strong></div>
+  <div><span>First Upload</span><strong>{{ manifest.first_upload_at or "none" }}</strong></div>
+  <div><span>Last Upload</span><strong>{{ manifest.last_upload_at or "none" }}</strong></div>
+</section>
+
+{% if manifest.sequence_collisions or manifest.sequence_gaps %}
+<section class="warning-box">
+  <h2>Sequence Diagnostics</h2>
+  {% for collision in manifest.sequence_collisions %}
+  <p>Collision at sequence {{ collision.capture_sequence }} across devices {{ collision.device_ids }}.</p>
+  {% endfor %}
+  {% for gap in manifest.sequence_gaps %}
+  <p>Gap from {{ gap.start_sequence }} to {{ gap.end_sequence }} missing {{ gap.missing_sequences }}.</p>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section>
+  <h2>Participating Devices</h2>
+  <table>
+    <thead><tr><th>Device</th><th>Station</th><th>Photos</th><th>First Upload</th><th>Last Upload</th></tr></thead>
+    <tbody>
+      {% for device in manifest.devices %}
+      <tr>
+        <td><a href="/admin/devices/{{ device.device_id }}">{{ device.device_id }}</a></td>
+        <td>{{ device.display_name or "" }}</td>
+        <td>{{ device.photo_count }}</td>
+        <td>{{ device.first_upload_at or "" }}</td>
+        <td>{{ device.last_upload_at or "" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Photos</h2>
+  <table>
+    <thead><tr><th>Preview</th><th>Photo UID</th><th>Uploaded</th><th>Device</th><th>Station</th><th>Capture</th><th>Filename</th><th>Type</th><th>File</th></tr></thead>
+    <tbody>
+      {% for photo in manifest.photos %}
+      <tr>
+        <td><img class="thumb" src="{{ photo.file_url }}" alt=""></td>
+        <td><a href="/admin/photos/{{ photo.photo_uid }}">{{ photo.photo_uid }}</a></td>
+        <td>{{ photo.uploaded_at }}</td>
+        <td><a href="/admin/devices/{{ photo.device_id }}">{{ photo.device_id }}</a></td>
+        <td>{{ photo.station_name or "" }}</td>
+        <td>{{ photo.capture_code or "" }} {{ photo.capture_sequence or "" }}</td>
+        <td>{{ photo.original_filename }}</td>
+        <td>{{ photo.content_type or "" }}</td>
+        <td><a href="{{ photo.file_url }}">file</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9">No photos found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

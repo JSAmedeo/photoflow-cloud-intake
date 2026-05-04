@@ -1,0 +1,1 @@
+"""Internal LAN admin interface."""

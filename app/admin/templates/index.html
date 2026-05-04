@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Admin Home</h1>
+  <p>LAN testing visibility for Android capture, uploads, sessions, and devices.</p>
+</section>
+
+{% if status.warnings %}
+<section class="warning-box">
+  <h2>Warnings</h2>
+  <ul>
+    {% for warning in status.warnings %}
+    <li>{{ warning }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="metric-grid">
+  <div><span>Status</span><strong>{{ status.status }}</strong></div>
+  <div><span>API Base URL</span><strong>{{ status.api_base_url }}</strong></div>
+  <div><span>Photos</span><strong>{{ status.counts.photos }}</strong></div>
+  <div><span>Disk Free</span><strong>{{ status.storage.disk_free_bytes | filesizeformat }}</strong></div>
+  <div><span>Recent Upload</span><strong>{{ status.activity.last_photo_uploaded_at or "none" }}</strong></div>
+</section>
+
+<section class="split">
+  <form class="lookup" action="/admin/sessions/search" method="get">
+    <h2>Search Session by Barcode</h2>
+    <label>Session Key <input name="session_key" required></label>
+    <label>Venue ID <input name="venue_id" type="number" value="1" min="1" required></label>
+    <button type="submit">Open Session</button>
+  </form>
+  <form class="lookup" action="/admin/devices/search" method="get">
+    <h2>Find Device</h2>
+    <label>Device ID <input name="device_id" type="number" min="1" required></label>
+    <button type="submit">Open Device</button>
+  </form>
+</section>
+
+<section class="link-grid">
+  <a href="/admin/status">Status Diagnostics</a>
+  <a href="/admin/uploads">Recent Uploads</a>
+  <a href="/admin/sessions">Recent Sessions</a>
+  <a href="/admin/devices">Devices</a>
+</section>
+{% endblock %}

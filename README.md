@@ -91,6 +91,25 @@ Swagger/OpenAPI docs are available at:
 http://127.0.0.1:8000/docs
 ```
 
+Internal LAN admin pages are available at:
+
+```text
+http://127.0.0.1:8000/admin
+```
+
+On the dedicated LAN backend, open:
+
+```text
+http://192.168.20.40:8000/admin?api_key=<shared staging key>
+```
+
+When `PHOTOFLOW_API_KEY` is configured, the first admin request may pass
+`api_key` as a temporary LAN-only query parameter. The server stores it in a
+short-lived HTTP-only cookie so the rest of the admin pages can be browsed
+without repeating the key in the URL. The rendered pages do not print the
+configured API key. The cookie also lets same-browser image previews load
+through the existing protected `photo_uid` file endpoint.
+
 Recommended mobile/API paths are versioned under:
 
 ```text
@@ -154,6 +173,24 @@ GET /api/v1/debug/recent-sessions?limit=25
 GET /api/v1/debug/session/{session_key}?venue_id=1
 GET /api/v1/debug/device/{device_id}
 ```
+
+Read-only internal admin views for LAN inspection:
+
+```text
+GET /admin
+GET /admin/status
+GET /admin/uploads?limit=50
+GET /admin/sessions?limit=50
+GET /admin/sessions/{session_key}?venue_id=1
+GET /admin/devices
+GET /admin/devices/{device_id}
+GET /admin/photos/{photo_uid}
+```
+
+Use the admin pages to inspect recent uploads, barcode/session manifests,
+device activity, status diagnostics, and photo metadata during Android testing.
+The admin interface is intentionally read-only and exposes no edit or delete
+actions.
 
 ## Configuration
 

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>Recent Sessions</h1>
+  <p>Showing up to {{ limit }} sessions.</p>
+</section>
+<form class="inline-search" action="/admin/sessions/search" method="get">
+  <input name="session_key" placeholder="session key" required>
+  <input name="venue_id" type="number" value="1" min="1" required>
+  <button type="submit">Open</button>
+</form>
+<table>
+  <thead>
+    <tr>
+      <th>Created</th>
+      <th>Session Key</th>
+      <th>Venue</th>
+      <th>Device</th>
+      <th>Station</th>
+      <th>Photos</th>
+      <th>Last Upload</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for session in sessions %}
+    <tr>
+      <td>{{ session.created_at }}</td>
+      <td><a href="/admin/sessions/{{ session.session_key }}?venue_id={{ session.venue_id }}">{{ session.session_key }}</a></td>
+      <td>{{ session.venue_id }}</td>
+      <td><a href="/admin/devices/{{ session.device_id }}">{{ session.device_id }}</a></td>
+      <td>{{ session.station_name or "" }}</td>
+      <td>{{ session.photo_count }}</td>
+      <td>{{ session.last_upload_at or "" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No sessions found.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

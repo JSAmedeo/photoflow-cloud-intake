@@ -395,6 +395,43 @@ Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/session/PHASE3-SIM-001
 Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/device/1" -Headers $headers
 ```
 
+## Step 4: Internal Admin View
+
+Stage 4 adds a read-only LAN admin view for practical Android/backend testing.
+It is not a customer-facing dashboard and does not include edit/delete actions.
+
+When the LAN backend has `PHOTOFLOW_API_KEY` configured, start at:
+
+```text
+http://192.168.20.40:8000/admin?api_key=testkey-2026
+```
+
+After that first request, the browser receives a short-lived HTTP-only cookie
+and the rest of the admin pages work without repeating the key in the URL:
+
+```text
+http://192.168.20.40:8000/admin/status
+http://192.168.20.40:8000/admin/uploads
+http://192.168.20.40:8000/admin/sessions
+http://192.168.20.40:8000/admin/devices
+```
+
+The same cookie allows image previews and direct file links to load through the
+existing protected `photo_uid` file endpoint in that browser session.
+
+Useful checks during mobile testing:
+
+1. Open `/admin/status` before deeper debugging to confirm database, uploads,
+   disk free space, counts, and warnings.
+2. Open `/admin/uploads` after Android uploads to confirm recent photos and
+   returned `photo_uid` values.
+3. Open `/admin/sessions/{session_key}?venue_id=1` to validate same-barcode
+   multi-device manifests, sequence collisions, and gaps.
+4. Open `/admin/devices/{device_id}` to inspect one device's recent sessions
+   and uploads.
+5. Open `/admin/photos/{photo_uid}` to inspect one photo's metadata and direct
+   file link.
+
 ## Useful Failure Cases
 
 Expected API errors:
