@@ -1,28 +1,44 @@
 # PhotoFlow Cloud Intake Context
 
-## Overview
+## Current Status
 
-**PhotoFlow Cloud Intake** is the first backend service for the PhotoFlow photography platform. It receives device registrations, barcode-backed photo sessions, photo uploads, and photo metadata from **PhotoFlow Mobile**, an Android capture app already in development.
+PhotoFlow Cloud Intake is the local/LAN development backend for the PhotoFlow
+Mobile capture workflow. As of the latest handoff, the backend has been cloned
+and run successfully on the second LAN development machine:
 
-The project exists because PhotoFlow is moving away from an FTP/local desktop workflow toward a cloud-first architecture.
+```text
+LAN backend machine: 192.168.20.40
+Mobile API base URL: http://192.168.20.40:8000/api/v1
+```
 
-Previous workflow:
+The Android app has successfully tested against that second-machine backend.
+This is now the preferred backend target for the bulk of remaining local network
+development. Public testing and deployment are still future cloud-hosting work.
+
+The repo is intended to stay lightweight for now: FastAPI, SQLite, local disk
+uploads, Windows-friendly scripts, and a narrow mobile API contract.
+
+## Product Direction
+
+PhotoFlow is moving from this older workflow:
 
 ```text
 Camera -> Android app -> FTP server -> local desktop processing
 ```
 
-Target workflow:
+Toward this workflow:
 
 ```text
 Camera -> PhotoFlow Mobile -> Cloud API -> Cloud storage/database
 ```
 
-This repository is deliberately scoped as a clean local-development MVP backend. It should establish the correct domain shape without becoming a full SaaS product yet.
+This repository is the first backend service in that transition. It receives
+device registrations, barcode/session creation, image uploads, and photo
+metadata from PhotoFlow Mobile.
 
 ## Venue Scenario
 
-PhotoFlow is intended for attractions such as:
+PhotoFlow is intended for attractions and high-volume photo workflows such as:
 
 - zoos
 - aquariums
@@ -31,9 +47,7 @@ PhotoFlow is intended for attractions such as:
 - entry photo stations
 - roaming photographer workflows
 
-A venue may run many Android capture devices at the same time.
-
-Example:
+A venue may run many Android capture devices at once:
 
 ```text
 Device 1: Main Gate Entry
@@ -42,9 +56,108 @@ Device 3: Shark Tunnel
 Device 4: Gift Shop Retake Station
 ```
 
-Each device may scan the same guest barcode at different points in the guest journey.
+Different devices may scan the same guest barcode at different points in the
+guest journey. That is valid and expected.
 
-## Barcode Session Concept
+## Core Domain Model
+
+The core shape is:
+
+```text
+Venue -> Device -> Session -> Photo
+```
+
+### Venue
+
+The MVP creates a default local venue:
+
+```text
+id = 1
+slug = local-test-venue
+setup_code = LOCAL-TEST-VENUE
+```
+
+Venue scoping matters because the same barcode value may exist at multiple
+venues. Barcode summary, photo listing, and manifest endpoints require
+`venue_id`.
+
+### Device
+
+A `Device` is a physical Android capture device. Important fields include:
+
+- `id`
+- `venue_id`
+- `device_uuid`
+- `display_name`
+- `app_version`
+- `device_model`
+- `android_version`
+- `station_name`
+- `registered_at`
+
+Registration is idempotent by `device_uuid`. The app should persist:
+
+```text
+device_id
+venue_id
+venue_slug
+device_uuid
+```
+
+### Session
+
+A `Session` row represents one device's participation in a barcode session.
+
+Important fields:
+
+- `id`
+- `device_id`
+- `session_code`
+- `session_key_type`
+- `display_label`
+- `external_session_id`
+- `notes`
+- `created_at`
+
+Important rules:
+
+- `session_key` is the preferred API request term.
+- `session_code` remains accepted as a compatibility alias.
+- `session_code` is not globally unique.
+- Multiple devices may create separate backend sessions with the same barcode.
+- The same device should not create the same session key twice.
+- Mobile should use `POST /api/v1/sessions/upsert` for normal operation.
+
+### Photo
+
+A `Photo` is one uploaded image record.
+
+Important fields:
+
+- `id`
+- `photo_uid`
+- `session_id`
+- `device_id`
+- `original_filename`
+- `capture_code`
+- `capture_sequence`
+- `custom_label`
+- `sort_order`
+- `idempotency_key`
+- `local_photo_id`
+- `upload_source_path`
+- `app_version`
+- `device_model`
+- `android_version`
+- `station_name`
+- `saved_file_path`
+- `content_type`
+- `uploaded_at`
+
+`photo_id` is the internal numeric database identifier. `photo_uid` is the
+stable public identifier to use for file retrieval and mobile persistence.
+
+## Barcode Grouping
 
 The scanned barcode is the guest/session grouping key.
 
@@ -54,23 +167,7 @@ Example barcode:
 XYZ123457
 ```
 
-When PhotoFlow Mobile starts a new local session, the photographer scans this barcode. Photo filenames are user-configurable in the app, so the backend must not require one fixed naming format.
-
-Common filename examples:
-
-```text
-XYZ123457_01.jpg
-XYZ123457_02.jpg
-XYZ123457_03.jpg
-```
-
-The backend should treat the barcode as the common grouping identifier across devices.
-
-## Multi-Device Same-Barcode Behavior
-
-It is valid for multiple devices to upload photos for the same barcode.
-
-Example:
+Multiple devices may upload photos for the same barcode:
 
 ```text
 Main Gate phone:
@@ -82,80 +179,64 @@ Panda Encounter phone:
   XYZ123457_02.jpg
 ```
 
-Those are not necessarily duplicates. They may be different photos captured at different venue locations.
+Those are not necessarily duplicates. They may be different photos captured at
+different venue locations. The backend keeps separate internal device sessions
+but aggregates by barcode for summary, manifest, and guest-facing retrieval.
 
-The backend should combine them when retrieving photos by barcode:
+Sequence collisions from different devices are reported as diagnostics, not
+treated as upload errors.
 
-```http
-GET /sessions/by-code/XYZ123457/photos
-```
+## File Naming And Capture Metadata
 
-The response includes `device_id` and internal `session_id` so same-numbered photos from different devices remain distinguishable.
+PhotoFlow Mobile supports user-configured filenames. The backend must not
+require a fixed barcode filename format.
 
-## Current Data Model
-
-### Device
-
-A physical Android capture device.
-
-Important fields:
-
-- `id`
-- `device_uuid`
-- `display_name`
-- `registered_at`
-
-### Session
-
-A backend row representing one device's participation in a barcode session.
-
-Important fields:
-
-- `id`
-- `device_id`
-- `session_code`
-- `external_session_id`
-- `notes`
-- `created_at`
-
-Important nuance:
-
-- `session_code` is not globally unique.
-- The same `session_code` may appear in multiple backend sessions for different devices.
-- The same device should not create the same `session_code` twice.
-
-### Photo
-
-A single uploaded image record.
-
-Important fields:
-
-- `id`
-- `session_id`
-- `session_code` exposed via response property
-- `device_id`
-- `original_filename`
-- `capture_code`
-- `capture_sequence`
-- `saved_file_path`
-- `content_type`
-- `uploaded_at`
-
-`capture_code` is either sent explicitly by the mobile app or derived from the filename stem:
+If the app sends explicit metadata, the backend stores it:
 
 ```text
-XYZ123457_01.jpg -> XYZ123457_01
+capture_code=MainGate-Guest-001
+capture_sequence=1
+custom_label=Optional display label
+sort_order=1
 ```
 
-`capture_sequence` is either sent explicitly by the mobile app or inferred from a trailing number when available:
+If explicit capture metadata is omitted, the backend uses the uploaded filename
+stem as `capture_code` and infers `capture_sequence` only when the filename ends
+with a trailing number:
 
 ```text
-XYZ123457_01.jpg -> 1
+XYZ123457_01.jpg -> capture_code=XYZ123457_01, capture_sequence=1
+any-user-defined-name.jpg -> capture_code=any-user-defined-name
 ```
+
+## API Key Guard
+
+Protected API routes support an optional shared staging key.
+
+Config:
+
+```text
+PHOTOFLOW_API_KEY=your-staging-secret
+```
+
+Header:
+
+```text
+X-PhotoFlow-Api-Key: your-staging-secret
+```
+
+Behavior:
+
+- If `PHOTOFLOW_API_KEY` is blank, protected routes are open for local-only dev.
+- If `PHOTOFLOW_API_KEY` is set, protected routes require the matching header.
+- `GET /api/v1/health` and `GET /health` remain open for connectivity checks.
+- `401` means the mobile app is missing the key or using the wrong key.
+
+Implementation lives in `app/security.py` and is wired in `app/main.py`.
 
 ## Current API Workflow
 
-### 1. Health Check
+### Health
 
 ```http
 GET /api/v1/health
@@ -170,14 +251,14 @@ Expected response:
 }
 ```
 
-### 2. Register Device
+### Register Device
 
 ```http
 POST /api/v1/devices/register
 POST /api/v1/devices/register-with-setup-code
 ```
 
-Example body:
+Example:
 
 ```json
 {
@@ -188,51 +269,28 @@ Example body:
 }
 ```
 
-Example response:
-
-```json
-{
-  "device_id": 1,
-  "venue_id": 1,
-  "venue_slug": "local-test-venue",
-  "device_uuid": "main-gate-phone",
-  "display_name": "Main Gate Phone",
-  "registered_at": "2026-04-30T02:44:35.717618"
-}
-```
-
-### 3. List/Create Venues
+### Venues
 
 ```http
 GET /api/v1/venues
 POST /api/v1/venues
 ```
 
-The backend creates a default local venue for MVP testing:
-
-```text
-id = 1
-slug = local-test-venue
-```
-
-Venue scoping prevents two venues with the same barcode from being combined.
-
-### 4. List Devices For Debugging
+### Devices
 
 ```http
 GET /api/v1/devices
+GET /api/v1/devices/{device_id}/sessions
 ```
 
-This returns the registered devices known to the local backend.
-
-### 5. Create A Device Session For A Barcode
+### Sessions
 
 ```http
 POST /api/v1/sessions
 POST /api/v1/sessions/upsert
 ```
 
-Example body:
+Mobile should use upsert during normal capture flow:
 
 ```json
 {
@@ -240,34 +298,11 @@ Example body:
   "session_key": "XYZ123457",
   "session_key_type": "barcode",
   "display_label": "XYZ123457",
-  "notes": "Main gate capture"
+  "notes": "Optional station/session notes"
 }
 ```
 
-Mobile clients should prefer `POST /api/v1/sessions/upsert` for normal capture flow.
-It returns the existing device/session when the same session key has already
-been created, which makes retry handling simpler.
-
-Another device can also create a session for the same barcode:
-
-```json
-{
-  "device_id": 2,
-  "session_code": "XYZ123457",
-  "notes": "Panda encounter capture"
-}
-```
-
-### 6. List Sessions For One Device
-
-```http
-GET /api/v1/devices/1/sessions
-```
-
-This returns backend sessions created by one physical device, including photo
-counts and first/last upload timestamps.
-
-### 7. Upload Photos
+### Upload Photo
 
 ```http
 POST /api/v1/photos/upload
@@ -278,169 +313,198 @@ Multipart form:
 ```text
 session_key=XYZ123457
 device_id=1
-capture_code=XYZ123457_01
+capture_code=MainGate-Guest-001
 capture_sequence=1
 custom_label=Optional display label
 sort_order=1
-idempotency_key=main-gate-phone:local-photo-001
-file=XYZ123457_01.jpg
+idempotency_key=android-device-001:local-photo-001
+local_photo_id=local-photo-001
+upload_source_path=/device/local/path/photo.jpg
+app_version=1.0.0
+device_model=Pixel Tablet
+android_version=15
+station_name=Main Gate
+file=@any-user-defined-name.jpg
 ```
 
-The backend finds the matching backend session by:
+Upload retry behavior:
+
+- New upload returns `201`.
+- Retry with the same `idempotency_key` returns `200` and the original photo.
+- Retry with the same `local_photo_id` in the same device/session also returns
+  `200` and the original photo, even if the idempotency key is absent.
+- Retry with the same `capture_code` in the same backend session is also treated
+  as an existing upload.
+
+The backend stores files under:
 
 ```text
-device_id + session_key
+UPLOAD_DIR/{venue_id}/{session_code}/
 ```
 
-If a retry sends the same `idempotency_key`, or the same `capture_code` for the
-same backend session, the backend returns the existing photo metadata with
-`200` rather than storing a duplicate.
+On the dedicated LAN machine, `UPLOAD_DIR` should point outside the repo.
 
-Then it stores metadata and writes the file to:
-
-```text
-uploads/1/XYZ123457/
-```
-
-The upload response includes both:
-
-```text
-photo_id = internal numeric database ID
-photo_uid = public stable file lookup identifier
-```
-
-### 8. Retrieve Photos By Barcode
+### Barcode Summary
 
 ```http
-GET /api/v1/sessions/by-code/XYZ123457/photos?venue_id=1
+GET /api/v1/sessions/by-code/{session_key}?venue_id=1
 ```
 
-This aggregates all photos uploaded by all devices for barcode `XYZ123457`
-within venue `1`.
-
-### 9. Retrieve Barcode Session Summary
-
-```http
-GET /api/v1/sessions/by-code/XYZ123457?venue_id=1
-```
-
-This returns summary information for the barcode group:
+Returns aggregate information:
 
 - backend session count
-- device count
+- participating device count
 - total photo count
-- first upload timestamp
-- last upload timestamp
+- first/last upload timestamps
 - per-device photo counts
-- sequence collisions, such as two devices both uploading `XYZ123457_01.jpg`
+- sequence collisions
+- sequence gaps
 
-### 10. Retrieve Barcode Session Manifest
-
-```http
-GET /api/v1/sessions/by-code/XYZ123457/manifest?venue_id=1
-```
-
-This returns the summary information plus a photo list where each photo includes
-its public `photo_uid` and a relative `file_url`. Each photo also includes
-per-photo sequence collision metadata so clients can highlight duplicate
-sequence numbers from different devices without treating them as upload errors.
-The manifest also reports `sequence_gaps`, such as missing `3` when the backend
-received sequence numbers `1, 2, 4, 5`.
-
-### 11. Retrieve Photos By Internal Backend Session
+### Barcode Photos
 
 ```http
-GET /api/v1/sessions/{session_id}/photos
+GET /api/v1/sessions/by-code/{session_key}/photos?venue_id=1
 ```
 
-This returns only one backend session row's photos. It is useful for debugging but is less important to the mobile app workflow.
+Returns all photos across all devices for that barcode within the venue.
 
-### 12. Retrieve One Photo File
+### Barcode Manifest
+
+```http
+GET /api/v1/sessions/by-code/{session_key}/manifest?venue_id=1
+```
+
+Returns summary, devices, sequence diagnostics, and photo entries. Each photo
+includes a relative `file_url` for retrieval.
+
+### Retrieve File
 
 ```http
 GET /api/v1/photos/{photo_uid}/file
 ```
 
-This returns the uploaded image bytes from local disk for one photo record. It
-is the first local MVP primitive for download/gallery behavior. Prefer
-`photo_uid` for file retrieval; numeric IDs are only a compatibility fallback.
+Prefer `photo_uid` over numeric IDs for file retrieval.
+
+## LAN Development Setup
+
+The second LAN backend machine is now the primary local-network backend:
+
+```text
+Server IP: 192.168.20.40
+Base URL:  http://192.168.20.40:8000/api/v1
+Docs:      http://192.168.20.40:8000/docs
+```
+
+Recommended `.env` on that machine:
+
+```text
+API_HOST=0.0.0.0
+API_PORT=8000
+DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
+UPLOAD_DIR=C:/PhotoFlowData/uploads
+LAN_IP=192.168.20.40
+PHOTOFLOW_API_KEY=<shared staging key>
+```
+
+Do not commit `.env`; commit only `.env.example`.
+
+Start on the LAN backend machine:
+
+```powershell
+.\start-lan.ps1 -LanIp "192.168.20.40"
+```
+
+Run the backend queue/idempotency smoke test from a development machine:
+
+```powershell
+.\scripts\smoke-mobile-queue.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "<shared staging key>"
+```
+
+Back up local LAN backend data:
+
+```powershell
+.\scripts\backup-local-dev.ps1
+```
+
+## Storage And Persistence
+
+For single-machine dev, defaults are:
+
+```text
+DATABASE_URL=sqlite:///./photoflow.db
+UPLOAD_DIR=uploads
+```
+
+For the second LAN backend machine, use:
+
+```text
+DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
+UPLOAD_DIR=C:/PhotoFlowData/uploads
+```
+
+This keeps useful LAN test data outside the git working tree and away from repo
+cleanup/reset operations.
+
+## Verification
+
+Current automated test command:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Recent known-good result after Phase 1 contract tests:
+
+```text
+55 passed
+```
+
+Health checks to confirm LAN readiness:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
+Invoke-RestMethod http://192.168.20.40:8000/api/v1/health
+```
+
+From PhotoFlow Mobile:
+
+```text
+Base URL: http://192.168.20.40:8000/api/v1
+API key: same value as PHOTOFLOW_API_KEY
+```
+
+The app has already tested successfully against this second-machine backend.
 
 ## Current Non-Goals
 
-Do not add these yet:
+Do not add these unless explicitly requested:
 
-- authentication
-- user accounts
-- venue accounts
-- roles/permissions
+- full user authentication system
+- JWT/login flows
+- venue account management
 - billing
-- cloud deployment
 - Docker
 - Redis
-- Celery
-- background jobs
-- S3 integration
+- Celery/background workers
+- S3/cloud object storage
 - frontend UI
+- cloud deployment config
 - image processing
 - QR/barcode generation
 
-## Near-Term Improvements To Consider
+The current API key is a lightweight LAN/staging guard, not a full production
+identity system.
 
-These are reasonable next steps, but not yet implemented unless requested:
+## Reasonable Next Steps
 
-- venue model
-- device station/location metadata
-- upload batch endpoint
-- file download or signed URL endpoint
-- sequence collision reporting
-- endpoint to list devices and recent activity
-- simple admin/debug endpoint for local development
-- Alembic migrations once schema churn increases
-- PostgreSQL migration path
-- object storage abstraction beyond local disk
+Likely next development work should focus on the mobile/backend contract and LAN
+stability:
 
-## Development Notes
-
-Run locally with:
-
-```powershell
-.\start.ps1
-```
-
-Run for real Android device testing on the LAN:
-
-```powershell
-.\start-lan.ps1
-```
-
-Current LAN API base URL:
-
-```text
-http://192.168.1.144:8000
-```
-
-Swagger:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-Verify Python code:
-
-```powershell
-.\.venv\Scripts\python.exe -m compileall app
-.\.venv\Scripts\python.exe -m isort app --check-only
-.\.venv\Scripts\python.exe -m pytest
-```
-
-The local SQLite database is:
-
-```text
-photoflow.db
-```
-
-Local uploads are stored in:
-
-```text
-uploads/
-```
+- Continue testing PhotoFlow Mobile against `192.168.20.40`.
+- Keep `MOBILE_TESTING.md` aligned with any API contract changes.
+- Add tests for any mobile-driven edge cases found during LAN use.
+- Improve operational/debug endpoints only if they directly help development.
+- Consider Alembic only once schema churn becomes painful.
+- Consider cloud hosting, PostgreSQL, and object storage later.
