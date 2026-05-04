@@ -4,11 +4,14 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 
 from app.config import get_settings
 from app.database import create_db_and_tables
-from app.routes import devices, photos, sessions, venues
+from app.routes import devices, photos, sessions, status as status_route, venues
 from app.schemas import HealthResponse
 from app.security import require_api_key
 
@@ -49,6 +52,33 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", service=settings.app_name)
 
 
+@app.exception_handler(RequestValidationError)
+async def mobile_upload_validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse | Response:
+    missing_file = request.url.path.endswith("/photos/upload") and any(
+        "file" in error.get("loc", []) for error in exc.errors()
+    )
+    if missing_file:
+        logger.warning(
+            "photo_upload_failed status_code=%s error_category=MISSING_FILE path=%s",
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            request.url.path,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={
+                "detail": {
+                    "error_category": "MISSING_FILE",
+                    "message": "Upload file is required.",
+                }
+            },
+        )
+
+    return await request_validation_exception_handler(request, exc)
+
+
 api_v1.add_api_route(
     "/health",
     health,
@@ -62,6 +92,7 @@ api_v1.include_router(devices.router, dependencies=protected_route_dependencies)
 api_v1.include_router(venues.router, dependencies=protected_route_dependencies)
 api_v1.include_router(sessions.router, dependencies=protected_route_dependencies)
 api_v1.include_router(photos.router, dependencies=protected_route_dependencies)
+api_v1.include_router(status_route.router)
 
 app.include_router(api_v1)
 
@@ -70,3 +101,4 @@ app.include_router(devices.router, dependencies=protected_route_dependencies)
 app.include_router(venues.router, dependencies=protected_route_dependencies)
 app.include_router(sessions.router, dependencies=protected_route_dependencies)
 app.include_router(photos.router, dependencies=protected_route_dependencies)
+app.include_router(status_route.router)

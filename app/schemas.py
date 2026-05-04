@@ -10,6 +10,45 @@ class HealthResponse(BaseModel):
     service: str
 
 
+class StatusDatabaseResponse(BaseModel):
+    database_url_safe: str
+    database_exists: bool
+
+
+class StatusStorageResponse(BaseModel):
+    upload_dir: str
+    upload_dir_exists: bool
+    upload_dir_writable: bool
+    disk_total_bytes: int
+    disk_used_bytes: int
+    disk_free_bytes: int
+
+
+class StatusCountsResponse(BaseModel):
+    venues: int
+    devices: int
+    sessions: int
+    photos: int
+
+
+class StatusActivityResponse(BaseModel):
+    last_device_registered_at: datetime | None
+    last_session_created_at: datetime | None
+    last_photo_uploaded_at: datetime | None
+
+
+class StatusResponse(BaseModel):
+    status: str
+    service: str
+    environment: str
+    api_base_url: str
+    database: StatusDatabaseResponse
+    storage: StatusStorageResponse
+    counts: StatusCountsResponse
+    activity: StatusActivityResponse
+    warnings: list[str] = []
+
+
 class DeviceRegisterRequest(BaseModel):
     venue_id: int = Field(default=1, description="Venue this physical capture device belongs to.")
     venue_slug: str | None = Field(

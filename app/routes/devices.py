@@ -92,7 +92,8 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
         db.commit()
         db.refresh(existing)
         logger.info(
-            "Device registration reused existing device_id=%s venue_id=%s device_uuid=%s",
+            "device_registered status_code=%s device_id=%s venue_id=%s device_uuid=%s",
+            status.HTTP_201_CREATED,
             existing.id,
             existing.venue_id,
             existing.device_uuid,
@@ -112,7 +113,8 @@ def register_device(payload: DeviceRegisterRequest, db: Session = Depends(get_db
     db.commit()
     db.refresh(device)
     logger.info(
-        "Registered device_id=%s venue_id=%s device_uuid=%s display_name=%s",
+        "device_registered status_code=%s device_id=%s venue_id=%s device_uuid=%s display_name=%s",
+        status.HTTP_201_CREATED,
         device.id,
         device.venue_id,
         device.device_uuid,

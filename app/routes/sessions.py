@@ -274,7 +274,8 @@ def upsert_session(payload: SessionCreateRequest, db: Session = Depends(get_db))
     existing = get_existing_device_session(payload, db)
     if existing:
         logger.info(
-            "Session upsert reused session_id=%s venue_id=%s device_id=%s session_code=%s",
+            "session_upserted status_code=%s session_id=%s venue_id=%s device_id=%s session_key=%s",
+            status.HTTP_200_OK,
             existing.id,
             existing.venue_id,
             existing.device_id,
@@ -287,7 +288,8 @@ def upsert_session(payload: SessionCreateRequest, db: Session = Depends(get_db))
     db.commit()
     db.refresh(session)
     logger.info(
-        "Session upsert created session_id=%s venue_id=%s device_id=%s session_code=%s",
+        "session_upserted status_code=%s session_id=%s venue_id=%s device_id=%s session_key=%s",
+        status.HTTP_200_OK,
         session.id,
         session.venue_id,
         session.device_id,
@@ -323,7 +325,8 @@ def get_session_manifest_by_code(
     sessions = get_sessions_by_code_or_404(venue_id, session_code, db)
     manifest = build_session_manifest(venue_id, session_code, sessions)
     logger.info(
-        "Built manifest for venue_id=%s session_code=%s photo_count=%s",
+        "manifest_requested status_code=%s venue_id=%s session_key=%s photo_count=%s",
+        status.HTTP_200_OK,
         venue_id,
         session_code,
         manifest.photo_count,

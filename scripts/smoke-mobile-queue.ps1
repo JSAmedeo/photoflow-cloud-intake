@@ -10,6 +10,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$SmokeRunId = Get-Date -Format "yyyyMMddHHmmss"
+if ($SessionKey -eq "QUEUE-SMOKE-001") {
+    $SessionKey = "QUEUE-SMOKE-$SmokeRunId"
+}
+if ($DeviceUuid -eq "queue-smoke-device") {
+    $DeviceUuid = "queue-smoke-device-$SmokeRunId"
+}
+
 function Invoke-CurlJson {
     param(
         [Parameter(Mandatory = $true)]
@@ -97,6 +105,9 @@ Write-Host ""
 $health = Invoke-CurlJson -Arguments @("$BaseUrl/health")
 Write-Host "Health: $($health.Body.status)"
 
+$statusResponse = Invoke-CurlJson -Arguments @("$BaseUrl/status")
+Write-Host "Status: $($statusResponse.Body.status), photos=$($statusResponse.Body.counts.photos), free_bytes=$($statusResponse.Body.storage.disk_free_bytes)"
+
 $devicePayloadPath = New-TempJsonFile `
     -Name "$SessionKey-device-registration.json" `
     -Payload @{
@@ -166,6 +177,21 @@ $firstUpload = Invoke-CurlJson `
     -ExpectedStatus @(201)
 Write-Host "First upload: status=$($firstUpload.StatusCode) photo_uid=$($firstUpload.Body.photo_uid)"
 
+$tempTextPath = Join-Path ([System.IO.Path]::GetTempPath()) "$SessionKey-smoke.txt"
+[System.IO.File]::WriteAllText($tempTextPath, "not an image")
+
+$unsupportedUpload = Invoke-CurlJson `
+    -Arguments @(
+        "-X", "POST",
+        "$BaseUrl/photos/upload",
+        "-F", "session_key=$SessionKey",
+        "-F", "device_id=$($device.device_id)",
+        "-F", "capture_code=$SessionKey`_unsupported",
+        "-F", "file=@$tempTextPath;type=text/plain"
+    ) `
+    -ExpectedStatus @(400)
+Write-Host "Unsupported upload rejected: category=$($unsupportedUpload.Body.detail.error_category)"
+
 $idempotencyRetry = Invoke-CurlJson `
     -Arguments @(
         "-X", "POST",
@@ -214,6 +240,7 @@ if (
     $localPhotoRetry.Body.photo_uid -ne $firstUpload.Body.photo_uid -or
     $manifest.Body.photo_count -ne 1 -or
     $manifest.Body.photos[0].photo_uid -ne $firstUpload.Body.photo_uid -or
+    $unsupportedUpload.Body.detail.error_category -ne "UNSUPPORTED_CONTENT_TYPE" -or
     [System.Convert]::ToBase64String($downloadedBytes) -ne [System.Convert]::ToBase64String($expectedBytes)
 ) {
     throw "Queue smoke test failed: retries, manifest, or file retrieval did not match the original photo."

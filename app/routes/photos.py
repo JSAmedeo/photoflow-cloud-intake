@@ -23,6 +23,20 @@ CAPTURE_FILENAME_PATTERN = re.compile(r"^(?P<session_code>.+)_(?P<sequence>\d+)$
 logger = logging.getLogger(__name__)
 
 
+def mobile_upload_error(
+    status_code: int,
+    error_category: str,
+    message: str,
+) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={
+            "error_category": error_category,
+            "message": message,
+        },
+    )
+
+
 def parse_capture_metadata(filename: str) -> tuple[str | None, int | None]:
     stem = Path(filename).stem
     match = CAPTURE_FILENAME_PATTERN.match(stem)
@@ -49,9 +63,14 @@ def find_existing_photo_for_retry(
         )
         if existing_by_idempotency_key:
             logger.info(
-                "Upload retry reused photo_id=%s idempotency_key=%s",
+                "photo_upload_deduplicated photo_id=%s photo_uid=%s session_id=%s device_id=%s "
+                "idempotency_key=%s local_photo_id=%s",
                 existing_by_idempotency_key.id,
+                existing_by_idempotency_key.photo_uid,
+                session_id,
+                device_id,
                 idempotency_key,
+                local_photo_id,
             )
             return existing_by_idempotency_key
 
@@ -65,13 +84,60 @@ def find_existing_photo_for_retry(
         )
         if existing_by_local_photo_id:
             logger.info(
-                "Upload retry reused photo_id=%s local_photo_id=%s",
+                "photo_upload_deduplicated photo_id=%s photo_uid=%s session_id=%s device_id=%s "
+                "idempotency_key=%s local_photo_id=%s",
                 existing_by_local_photo_id.id,
+                existing_by_local_photo_id.photo_uid,
+                session_id,
+                device_id,
+                idempotency_key,
                 local_photo_id,
             )
             return existing_by_local_photo_id
 
     return None
+
+
+async def validate_upload_file(file: UploadFile) -> None:
+    settings = get_settings()
+    content_type = (file.content_type or "").lower()
+    allowed_content_types = settings.allowed_upload_content_type_set
+    max_upload_bytes = settings.max_upload_mb * 1024 * 1024
+
+    if content_type not in allowed_content_types:
+        logger.warning(
+            "photo_upload_failed status_code=%s error_category=UNSUPPORTED_CONTENT_TYPE "
+            "content_type=%s filename=%s",
+            status.HTTP_400_BAD_REQUEST,
+            file.content_type,
+            file.filename,
+        )
+        raise mobile_upload_error(
+            status.HTTP_400_BAD_REQUEST,
+            "UNSUPPORTED_CONTENT_TYPE",
+            f"Unsupported upload content type. Allowed types: {', '.join(sorted(allowed_content_types))}.",
+        )
+
+    total_bytes = 0
+    while chunk := await file.read(1024 * 1024):
+        total_bytes += len(chunk)
+        if total_bytes > max_upload_bytes:
+            await file.seek(0)
+            logger.warning(
+                "photo_upload_failed status_code=%s error_category=UPLOAD_TOO_LARGE "
+                "content_type=%s filename=%s max_upload_mb=%s",
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                file.content_type,
+                file.filename,
+                settings.max_upload_mb,
+            )
+            raise mobile_upload_error(
+                status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                "UPLOAD_TOO_LARGE",
+                f"Upload is larger than MAX_UPLOAD_MB ({settings.max_upload_mb} MB).",
+            )
+
+    await file.seek(0)
 
 
 @router.post("/upload", response_model=PhotoResponse, status_code=status.HTTP_201_CREATED)
@@ -96,22 +162,26 @@ async def upload_photo(
 ) -> Photo:
     resolved_session_code = session_key or session_code
     if not resolved_session_code:
-        raise HTTPException(
+        raise mobile_upload_error(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Either session_key or session_code is required.",
+            error_category="INVALID_SESSION_KEY",
+            message="Either session_key or session_code is required.",
         )
 
     device = db.get(Device, device_id)
     if not device:
         logger.warning(
-            "Upload rejected: device not found device_id=%s session_code=%s filename=%s",
+            "photo_upload_failed status_code=%s error_category=UNKNOWN_DEVICE device_id=%s "
+            "session_key=%s filename=%s",
+            status.HTTP_404_NOT_FOUND,
             device_id,
             resolved_session_code,
             file.filename,
         )
-        raise HTTPException(
+        raise mobile_upload_error(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Device {device_id} was not found.",
+            error_category="UNKNOWN_DEVICE",
+            message=f"Device {device_id} was not found.",
         )
 
     session = db.scalar(
@@ -122,28 +192,33 @@ async def upload_photo(
     )
     if not session:
         logger.warning(
-            "Upload rejected: session not found device_id=%s session_code=%s filename=%s",
+            "photo_upload_failed status_code=%s error_category=INVALID_SESSION_KEY venue_id=%s "
+            "device_id=%s session_key=%s filename=%s",
+            status.HTTP_404_NOT_FOUND,
+            device.venue_id,
             device_id,
             resolved_session_code,
             file.filename,
         )
-        raise HTTPException(
+        raise mobile_upload_error(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session {resolved_session_code} was not found for device {device_id}.",
+            error_category="INVALID_SESSION_KEY",
+            message=f"Session {resolved_session_code} was not found for device {device_id}.",
         )
 
-    if file.content_type and not file.content_type.startswith("image/"):
-        logger.warning(
-            "Upload rejected: invalid content_type=%s device_id=%s session_code=%s filename=%s",
-            file.content_type,
-            device_id,
-            resolved_session_code,
-            file.filename,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only image uploads are accepted.",
-        )
+    logger.info(
+        "photo_upload_started venue_id=%s device_id=%s session_id=%s session_key=%s "
+        "idempotency_key=%s local_photo_id=%s filename=%s content_type=%s",
+        device.venue_id,
+        device_id,
+        session.id,
+        resolved_session_code,
+        idempotency_key,
+        local_photo_id,
+        file.filename,
+        file.content_type,
+    )
+    await validate_upload_file(file)
 
     original_filename = file.filename or "upload.bin"
     inferred_capture_code, inferred_capture_sequence = parse_capture_metadata(original_filename)
@@ -164,14 +239,19 @@ async def upload_photo(
 
     if resolved_capture_sequence is not None and resolved_capture_sequence < 1:
         logger.warning(
-            "Upload rejected: invalid sequence device_id=%s session_code=%s sequence=%s",
+            "photo_upload_failed status_code=%s error_category=INVALID_CAPTURE_SEQUENCE "
+            "venue_id=%s device_id=%s session_id=%s session_key=%s sequence=%s",
+            status.HTTP_400_BAD_REQUEST,
+            device.venue_id,
             device_id,
+            session.id,
             resolved_session_code,
             resolved_capture_sequence,
         )
-        raise HTTPException(
+        raise mobile_upload_error(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Capture sequence must be greater than zero.",
+            error_category="INVALID_CAPTURE_SEQUENCE",
+            message="Capture sequence must be greater than zero.",
         )
 
     duplicate = db.scalar(
@@ -182,21 +262,43 @@ async def upload_photo(
     )
     if duplicate:
         logger.info(
-            "Upload retry reused duplicate photo_id=%s session_id=%s capture_code=%s",
+            "photo_upload_deduplicated photo_id=%s photo_uid=%s venue_id=%s device_id=%s "
+            "session_id=%s session_key=%s capture_code=%s idempotency_key=%s local_photo_id=%s",
             duplicate.id,
+            duplicate.photo_uid,
+            device.venue_id,
+            device_id,
             session.id,
             resolved_capture_code,
+            idempotency_key,
+            local_photo_id,
         )
         response.status_code = status.HTTP_200_OK
         return duplicate
 
     settings = get_settings()
     storage_service = get_storage_service(settings.upload_dir)
-    saved_path = await storage_service.save_upload(
-        file,
-        device.venue_id,
-        resolved_session_code,
-    )
+    try:
+        saved_path = await storage_service.save_upload(
+            file,
+            device.venue_id,
+            resolved_session_code,
+        )
+    except Exception:
+        logger.exception(
+            "photo_upload_failed status_code=%s error_category=UPLOAD_SAVE_FAILED "
+            "venue_id=%s device_id=%s session_id=%s session_key=%s idempotency_key=%s "
+            "local_photo_id=%s filename=%s",
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            device.venue_id,
+            device_id,
+            session.id,
+            resolved_session_code,
+            idempotency_key,
+            local_photo_id,
+            original_filename,
+        )
+        raise
 
     photo = Photo(
         session_id=session.id,
@@ -220,13 +322,19 @@ async def upload_photo(
     db.commit()
     db.refresh(photo)
     logger.info(
-        "Uploaded photo_id=%s photo_uid=%s venue_id=%s device_id=%s session_code=%s capture_code=%s saved_file_path=%s",
+        "photo_upload_completed status_code=%s photo_id=%s photo_uid=%s venue_id=%s "
+        "device_id=%s session_id=%s session_key=%s capture_code=%s idempotency_key=%s "
+        "local_photo_id=%s saved_file_path=%s",
+        status.HTTP_201_CREATED,
         photo.id,
         photo.photo_uid,
         device.venue_id,
         device_id,
+        session.id,
         resolved_session_code,
         photo.capture_code,
+        idempotency_key,
+        local_photo_id,
         photo.saved_file_path,
     )
     return photo
@@ -271,9 +379,12 @@ def get_photo_file(
         )
 
     logger.info(
-        "Serving photo file photo_id=%s photo_uid=%s path=%s",
+        "file_retrieved status_code=%s photo_id=%s photo_uid=%s device_id=%s session_id=%s path=%s",
+        status.HTTP_200_OK,
         photo.id,
         photo.photo_uid,
+        photo.device_id,
+        photo.session_id,
         file_path,
     )
     return FileResponse(
