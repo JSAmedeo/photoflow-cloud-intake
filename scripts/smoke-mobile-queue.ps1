@@ -71,6 +71,21 @@ function Invoke-CurlBytes {
     return $statusCode
 }
 
+function New-TempJsonFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Payload,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Name
+    )
+
+    $jsonPath = Join-Path ([System.IO.Path]::GetTempPath()) $Name
+    $json = $Payload | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($jsonPath, $json, [System.Text.Encoding]::UTF8)
+    return $jsonPath
+}
+
 Write-Host "PhotoFlow mobile queue smoke test"
 Write-Host "API:     $BaseUrl"
 Write-Host "Session: $SessionKey"
@@ -82,7 +97,9 @@ Write-Host ""
 $health = Invoke-CurlJson -Arguments @("$BaseUrl/health")
 Write-Host "Health: $($health.Body.status)"
 
-$devicePayload = @{
+$devicePayloadPath = New-TempJsonFile `
+    -Name "$SessionKey-device-registration.json" `
+    -Payload @{
     setup_code = $SetupCode
     device_uuid = $DeviceUuid
     display_name = "Queue Smoke Device"
@@ -90,32 +107,34 @@ $devicePayload = @{
     device_model = "PowerShell"
     android_version = "n/a"
     station_name = "Queue Smoke"
-} | ConvertTo-Json -Compress
+}
 
 $deviceResponse = Invoke-CurlJson `
     -Arguments @(
         "-X", "POST",
         "$BaseUrl/devices/register-with-setup-code",
         "-H", "Content-Type: application/json",
-        "-d", $devicePayload
+        "--data-binary", "@$devicePayloadPath"
     ) `
     -ExpectedStatus @(201)
 $device = $deviceResponse.Body
 Write-Host "Device registered: device_id=$($device.device_id) venue_id=$($device.venue_id)"
 
-$sessionPayload = @{
+$sessionPayloadPath = New-TempJsonFile `
+    -Name "$SessionKey-session-upsert.json" `
+    -Payload @{
     device_id = $device.device_id
     session_key = $SessionKey
     session_key_type = "barcode"
     display_label = $SessionKey
-} | ConvertTo-Json -Compress
+}
 
 $sessionResponse = Invoke-CurlJson `
     -Arguments @(
         "-X", "POST",
         "$BaseUrl/sessions/upsert",
         "-H", "Content-Type: application/json",
-        "-d", $sessionPayload
+        "--data-binary", "@$sessionPayloadPath"
     )
 $session = $sessionResponse.Body
 Write-Host "Session upserted: session_id=$($session.session_id)"
