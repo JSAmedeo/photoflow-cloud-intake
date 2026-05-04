@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from app.config import get_settings
 from app.database import create_db_and_tables
-from app.routes import devices, photos, sessions, status as status_route, venues
+from app.routes import debug, devices, photos, sessions, status as status_route, venues
 from app.schemas import HealthResponse
 from app.security import require_api_key
 
@@ -61,13 +61,16 @@ async def mobile_upload_validation_exception_handler(
         "file" in error.get("loc", []) for error in exc.errors()
     )
     if missing_file:
+        request_id = request.headers.get("X-Request-ID", "")
         logger.warning(
-            "photo_upload_failed status_code=%s error_category=MISSING_FILE path=%s",
+            "photo_upload_failed request_id=%s status_code=%s error_category=MISSING_FILE path=%s",
+            request_id,
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             request.url.path,
         )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            headers={"X-Request-ID": request_id} if request_id else None,
             content={
                 "detail": {
                     "error_category": "MISSING_FILE",
@@ -92,6 +95,7 @@ api_v1.include_router(devices.router, dependencies=protected_route_dependencies)
 api_v1.include_router(venues.router, dependencies=protected_route_dependencies)
 api_v1.include_router(sessions.router, dependencies=protected_route_dependencies)
 api_v1.include_router(photos.router, dependencies=protected_route_dependencies)
+api_v1.include_router(debug.router, dependencies=protected_route_dependencies)
 api_v1.include_router(status_route.router)
 
 app.include_router(api_v1)

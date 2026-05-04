@@ -123,6 +123,38 @@ Inspect a local session manifest from PowerShell:
 .\scripts\inspect-session.ps1 -SessionKey MOBILEV1TEST001
 ```
 
+Phase 3 LAN simulation helpers target the dedicated LAN backend by default:
+
+```powershell
+.\scripts\simulate-multi-device-uploads.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -DeviceCount 3 `
+  -PhotosPerDevice 10 `
+  -SessionKey "PHASE3-SIM-001" `
+  -Concurrent
+
+.\scripts\simulate-upload-retries.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -SessionKey "PHASE3-RETRY-001"
+
+.\scripts\long-run-lan-validation.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -DurationMinutes 30 `
+  -IntervalSeconds 60
+```
+
+Protected debug endpoints for LAN inspection:
+
+```text
+GET /api/v1/debug/recent-uploads?limit=25
+GET /api/v1/debug/recent-sessions?limit=25
+GET /api/v1/debug/session/{session_key}?venue_id=1
+GET /api/v1/debug/device/{device_id}
+```
+
 ## Configuration
 
 Copy `.env.example` to `.env` for local settings. Defaults are mirrored in

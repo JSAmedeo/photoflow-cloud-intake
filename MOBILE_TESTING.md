@@ -337,6 +337,64 @@ staging:
 11. `401` means the staging API key is missing or incorrect.
 12. Manifest is fetched by `sessionKey` plus `venueId`.
 
+## Step 3: Phase 3 LAN Simulation
+
+Phase 3 assumes the backend runs on the dedicated LAN machine:
+
+```text
+http://192.168.20.40:8000/api/v1
+```
+
+Develop on a separate machine, commit and push changes, pull on the LAN host,
+restart the backend, then run these simulations from any machine that can reach
+the LAN API.
+
+Multi-device same-barcode simulation:
+
+```powershell
+.\scripts\simulate-multi-device-uploads.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -SetupCode "LOCAL-TEST-VENUE" `
+  -DeviceCount 3 `
+  -PhotosPerDevice 10 `
+  -SessionKey "PHASE3-SIM-001" `
+  -Concurrent
+```
+
+Retry and failure simulation:
+
+```powershell
+.\scripts\simulate-upload-retries.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -SetupCode "LOCAL-TEST-VENUE" `
+  -SessionKey "PHASE3-RETRY-001"
+```
+
+Long-run LAN validation:
+
+```powershell
+.\scripts\long-run-lan-validation.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "testkey-2026" `
+  -SetupCode "LOCAL-TEST-VENUE" `
+  -DurationMinutes 30 `
+  -IntervalSeconds 60 `
+  -DeviceCount 2 `
+  -PhotosPerCycle 2
+```
+
+Debug endpoints are JSON-only and protected by the API-key guard:
+
+```powershell
+$headers = @{ "X-PhotoFlow-Api-Key" = "testkey-2026" }
+Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/recent-uploads?limit=25" -Headers $headers
+Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/recent-sessions?limit=25" -Headers $headers
+Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/session/PHASE3-SIM-001?venue_id=1" -Headers $headers
+Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/device/1" -Headers $headers
+```
+
 ## Useful Failure Cases
 
 Expected API errors:

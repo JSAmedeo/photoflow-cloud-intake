@@ -4,8 +4,9 @@ import logging
 import re
 from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
-from fastapi import (APIRouter, Depends, File, Form, HTTPException, Response,
+from fastapi import (APIRouter, Depends, File, Form, Header, HTTPException, Response,
                      UploadFile, status)
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -50,8 +51,11 @@ def find_existing_photo_for_retry(
     db: Session,
     session_id: int,
     device_id: int,
+    venue_id: int,
+    session_key: str,
     idempotency_key: str | None,
     local_photo_id: str | None,
+    request_id: str,
 ) -> Photo | None:
     if idempotency_key:
         existing_by_idempotency_key = db.scalar(
@@ -63,12 +67,17 @@ def find_existing_photo_for_retry(
         )
         if existing_by_idempotency_key:
             logger.info(
-                "photo_upload_deduplicated photo_id=%s photo_uid=%s session_id=%s device_id=%s "
+                "photo_upload_deduplicated request_id=%s status_code=%s photo_id=%s "
+                "photo_uid=%s venue_id=%s device_id=%s session_id=%s session_key=%s "
                 "idempotency_key=%s local_photo_id=%s",
+                request_id,
+                status.HTTP_200_OK,
                 existing_by_idempotency_key.id,
                 existing_by_idempotency_key.photo_uid,
-                session_id,
+                venue_id,
                 device_id,
+                session_id,
+                session_key,
                 idempotency_key,
                 local_photo_id,
             )
@@ -84,12 +93,17 @@ def find_existing_photo_for_retry(
         )
         if existing_by_local_photo_id:
             logger.info(
-                "photo_upload_deduplicated photo_id=%s photo_uid=%s session_id=%s device_id=%s "
+                "photo_upload_deduplicated request_id=%s status_code=%s photo_id=%s "
+                "photo_uid=%s venue_id=%s device_id=%s session_id=%s session_key=%s "
                 "idempotency_key=%s local_photo_id=%s",
+                request_id,
+                status.HTTP_200_OK,
                 existing_by_local_photo_id.id,
                 existing_by_local_photo_id.photo_uid,
-                session_id,
+                venue_id,
                 device_id,
+                session_id,
+                session_key,
                 idempotency_key,
                 local_photo_id,
             )
@@ -98,7 +112,16 @@ def find_existing_photo_for_retry(
     return None
 
 
-async def validate_upload_file(file: UploadFile) -> None:
+async def validate_upload_file(
+    file: UploadFile,
+    request_id: str,
+    device_id: int | None = None,
+    venue_id: int | None = None,
+    session_id: int | None = None,
+    session_key: str | None = None,
+    idempotency_key: str | None = None,
+    local_photo_id: str | None = None,
+) -> None:
     settings = get_settings()
     content_type = (file.content_type or "").lower()
     allowed_content_types = settings.allowed_upload_content_type_set
@@ -106,9 +129,18 @@ async def validate_upload_file(file: UploadFile) -> None:
 
     if content_type not in allowed_content_types:
         logger.warning(
-            "photo_upload_failed status_code=%s error_category=UNSUPPORTED_CONTENT_TYPE "
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=UNSUPPORTED_CONTENT_TYPE venue_id=%s device_id=%s "
+            "session_id=%s session_key=%s idempotency_key=%s local_photo_id=%s "
             "content_type=%s filename=%s",
+            request_id,
             status.HTTP_400_BAD_REQUEST,
+            venue_id,
+            device_id,
+            session_id,
+            session_key,
+            idempotency_key,
+            local_photo_id,
             file.content_type,
             file.filename,
         )
@@ -124,9 +156,18 @@ async def validate_upload_file(file: UploadFile) -> None:
         if total_bytes > max_upload_bytes:
             await file.seek(0)
             logger.warning(
-                "photo_upload_failed status_code=%s error_category=UPLOAD_TOO_LARGE "
+                "photo_upload_failed request_id=%s status_code=%s "
+                "error_category=UPLOAD_TOO_LARGE venue_id=%s device_id=%s "
+                "session_id=%s session_key=%s idempotency_key=%s local_photo_id=%s "
                 "content_type=%s filename=%s max_upload_mb=%s",
+                request_id,
                 status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                venue_id,
+                device_id,
+                session_id,
+                session_key,
+                idempotency_key,
+                local_photo_id,
                 file.content_type,
                 file.filename,
                 settings.max_upload_mb,
@@ -158,10 +199,20 @@ async def upload_photo(
     device_model: Annotated[str | None, Form()] = None,
     android_version: Annotated[str | None, Form()] = None,
     station_name: Annotated[str | None, Form()] = None,
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
     db: Session = Depends(get_db),
 ) -> Photo:
+    request_id = x_request_id or uuid4().hex
+    response.headers["X-Request-ID"] = request_id
     resolved_session_code = session_key or session_code
     if not resolved_session_code:
+        logger.warning(
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=INVALID_SESSION_KEY session_key=%s",
+            request_id,
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            resolved_session_code,
+        )
         raise mobile_upload_error(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             error_category="INVALID_SESSION_KEY",
@@ -171,8 +222,9 @@ async def upload_photo(
     device = db.get(Device, device_id)
     if not device:
         logger.warning(
-            "photo_upload_failed status_code=%s error_category=UNKNOWN_DEVICE device_id=%s "
-            "session_key=%s filename=%s",
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=UNKNOWN_DEVICE device_id=%s session_key=%s filename=%s",
+            request_id,
             status.HTTP_404_NOT_FOUND,
             device_id,
             resolved_session_code,
@@ -192,8 +244,10 @@ async def upload_photo(
     )
     if not session:
         logger.warning(
-            "photo_upload_failed status_code=%s error_category=INVALID_SESSION_KEY venue_id=%s "
-            "device_id=%s session_key=%s filename=%s",
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=INVALID_SESSION_KEY venue_id=%s device_id=%s "
+            "session_key=%s filename=%s",
+            request_id,
             status.HTTP_404_NOT_FOUND,
             device.venue_id,
             device_id,
@@ -207,8 +261,9 @@ async def upload_photo(
         )
 
     logger.info(
-        "photo_upload_started venue_id=%s device_id=%s session_id=%s session_key=%s "
-        "idempotency_key=%s local_photo_id=%s filename=%s content_type=%s",
+        "photo_upload_started request_id=%s venue_id=%s device_id=%s session_id=%s "
+        "session_key=%s idempotency_key=%s local_photo_id=%s filename=%s content_type=%s",
+        request_id,
         device.venue_id,
         device_id,
         session.id,
@@ -218,7 +273,16 @@ async def upload_photo(
         file.filename,
         file.content_type,
     )
-    await validate_upload_file(file)
+    await validate_upload_file(
+        file,
+        request_id,
+        device_id=device_id,
+        venue_id=device.venue_id,
+        session_id=session.id,
+        session_key=resolved_session_code,
+        idempotency_key=idempotency_key,
+        local_photo_id=local_photo_id,
+    )
 
     original_filename = file.filename or "upload.bin"
     inferred_capture_code, inferred_capture_sequence = parse_capture_metadata(original_filename)
@@ -230,8 +294,11 @@ async def upload_photo(
         db,
         session.id,
         device_id,
+        device.venue_id,
+        resolved_session_code,
         idempotency_key,
         local_photo_id,
+        request_id,
     )
     if existing_retry_photo:
         response.status_code = status.HTTP_200_OK
@@ -239,13 +306,17 @@ async def upload_photo(
 
     if resolved_capture_sequence is not None and resolved_capture_sequence < 1:
         logger.warning(
-            "photo_upload_failed status_code=%s error_category=INVALID_CAPTURE_SEQUENCE "
-            "venue_id=%s device_id=%s session_id=%s session_key=%s sequence=%s",
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=INVALID_CAPTURE_SEQUENCE venue_id=%s device_id=%s "
+            "session_id=%s session_key=%s idempotency_key=%s local_photo_id=%s sequence=%s",
+            request_id,
             status.HTTP_400_BAD_REQUEST,
             device.venue_id,
             device_id,
             session.id,
             resolved_session_code,
+            idempotency_key,
+            local_photo_id,
             resolved_capture_sequence,
         )
         raise mobile_upload_error(
@@ -262,13 +333,17 @@ async def upload_photo(
     )
     if duplicate:
         logger.info(
-            "photo_upload_deduplicated photo_id=%s photo_uid=%s venue_id=%s device_id=%s "
-            "session_id=%s session_key=%s capture_code=%s idempotency_key=%s local_photo_id=%s",
+            "photo_upload_deduplicated request_id=%s status_code=%s photo_id=%s "
+            "photo_uid=%s venue_id=%s device_id=%s session_id=%s session_key=%s "
+            "capture_code=%s idempotency_key=%s local_photo_id=%s",
+            request_id,
+            status.HTTP_200_OK,
             duplicate.id,
             duplicate.photo_uid,
             device.venue_id,
             device_id,
             session.id,
+            resolved_session_code,
             resolved_capture_code,
             idempotency_key,
             local_photo_id,
@@ -286,9 +361,10 @@ async def upload_photo(
         )
     except Exception:
         logger.exception(
-            "photo_upload_failed status_code=%s error_category=UPLOAD_SAVE_FAILED "
-            "venue_id=%s device_id=%s session_id=%s session_key=%s idempotency_key=%s "
-            "local_photo_id=%s filename=%s",
+            "photo_upload_failed request_id=%s status_code=%s "
+            "error_category=UPLOAD_SAVE_FAILED venue_id=%s device_id=%s session_id=%s "
+            "session_key=%s idempotency_key=%s local_photo_id=%s filename=%s",
+            request_id,
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             device.venue_id,
             device_id,
@@ -322,9 +398,10 @@ async def upload_photo(
     db.commit()
     db.refresh(photo)
     logger.info(
-        "photo_upload_completed status_code=%s photo_id=%s photo_uid=%s venue_id=%s "
-        "device_id=%s session_id=%s session_key=%s capture_code=%s idempotency_key=%s "
-        "local_photo_id=%s saved_file_path=%s",
+        "photo_upload_completed request_id=%s status_code=%s photo_id=%s photo_uid=%s "
+        "venue_id=%s device_id=%s session_id=%s session_key=%s capture_code=%s "
+        "idempotency_key=%s local_photo_id=%s saved_file_path=%s",
+        request_id,
         status.HTTP_201_CREATED,
         photo.id,
         photo.photo_uid,

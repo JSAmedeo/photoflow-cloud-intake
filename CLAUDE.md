@@ -13,14 +13,34 @@ as zoos, aquariums, tourist attractions, and encounter stations. The mobile app
 captures DSLR photos during guest sessions and uploads them to this backend.
 
 This repo is currently a **local/LAN development MVP backend**, not a finished
-SaaS platform. The current development backend is running on a second LAN
-machine at:
+SaaS platform. Phase 2, Operational LAN Hardening, is complete and live on the
+second LAN development machine at:
 
 ```text
 http://192.168.20.40:8000/api/v1
 ```
 
+Current live Phase 2 commit:
+
+```text
+28e9e5cb1299535d8d18027233dc43db156b3232
+```
+
 The Android app has successfully tested against that second-machine backend.
+The LAN host is running from:
+
+```text
+C:\Projects\photoflow-cloud-intake
+```
+
+Known-good LAN validation after Phase 2:
+
+```text
+pytest: 63 passed
+GET /api/v1/status: 200 OK
+OpenAPI includes /api/v1/status and /status
+api_base_url: http://192.168.20.40:8000/api/v1
+```
 
 ## Architecture Direction
 
@@ -66,6 +86,8 @@ Avoid adding:
 - S3/cloud object storage
 - frontend UI
 - cloud deployment config
+- image processing
+- printing features
 
 The current `PHOTOFLOW_API_KEY` is a lightweight LAN/staging guard, not a full
 production identity system.
@@ -84,12 +106,16 @@ app/
     devices.py         Device registration and device session listing
     sessions.py        Session creation/upsert and barcode aggregation
     photos.py          Photo upload and file retrieval
+    status.py          LAN operational diagnostics
     venues.py          Venue list/create endpoints
   services/
+    diagnostics.py     Storage/database/status diagnostics helpers
     storage.py         Local disk upload boundary
 uploads/               Local uploaded image files for single-machine dev
 scripts/
   backup-local-dev.ps1 SQLite/uploads backup helper
+  cleanup-local-test-data.ps1 Safe dry-run cleanup helper for old uploads
+  verify-local-backup.ps1 Backup verification helper
   reset-local-dev.ps1  Local destructive reset helper
   smoke-mobile-queue.ps1 LAN/mobile queue contract smoke test
 requirements.txt
@@ -145,6 +171,7 @@ Rules:
 - Blank `PHOTOFLOW_API_KEY` means protected routes are open for local-only dev.
 - Non-blank `PHOTOFLOW_API_KEY` requires the matching request header.
 - Health checks stay open.
+- Status endpoints are protected when the API key is configured.
 - `401` means the mobile app's API key is missing or wrong.
 
 Implementation:
@@ -165,6 +192,33 @@ GET /health
 ```
 
 Returns basic service status and stays open even when an API key is configured.
+
+### Operational Status
+
+```http
+GET /api/v1/status
+GET /status
+```
+
+Returns LAN appliance diagnostics and is protected by the API-key guard when
+`PHOTOFLOW_API_KEY` is configured.
+
+The response includes:
+
+- service status and environment
+- `api_base_url`
+- safe database URL and database existence
+- upload directory path, existence, and writability
+- disk total/used/free bytes
+- venue/device/session/photo counts
+- last device/session/photo activity timestamps
+- warning messages, including low disk space
+
+Relevant config:
+
+```text
+MIN_FREE_DISK_MB=1024
+```
 
 ### Venues
 
@@ -249,7 +303,8 @@ file=@any-user-defined-name.jpg
 Rules:
 
 - A backend session must exist for `device_id + session_key`.
-- `image/*` content type is required when content type is provided.
+- Content type must be one of `ALLOWED_UPLOAD_CONTENT_TYPES`.
+- Upload size must be at or below `MAX_UPLOAD_MB`.
 - Filenames are user-configurable and do not need a fixed barcode format.
 - Explicit capture metadata is preferred when the app knows it.
 - If capture metadata is omitted, the backend derives `capture_code` from the
@@ -258,6 +313,23 @@ Rules:
 - Retry by same `idempotency_key` returns `200` and original metadata.
 - Retry by same `local_photo_id` in the same device/session returns `200`.
 - Duplicate `capture_code` in the same backend session is also reused.
+
+Phase 2 upload validation defaults:
+
+```text
+MAX_UPLOAD_MB=25
+ALLOWED_UPLOAD_CONTENT_TYPES=image/jpeg,image/png,image/webp
+```
+
+Mobile-friendly upload error categories:
+
+```text
+UPLOAD_TOO_LARGE
+UNSUPPORTED_CONTENT_TYPE
+MISSING_FILE
+UNKNOWN_DEVICE
+INVALID_SESSION_KEY
+```
 
 The API returns both:
 
@@ -328,6 +400,13 @@ API key: same value as PHOTOFLOW_API_KEY
 
 The app has already tested successfully against this target.
 
+Status check:
+
+```powershell
+curl.exe -H "X-PhotoFlow-Api-Key: testkey-2026" `
+  http://192.168.20.40:8000/api/v1/status
+```
+
 ## Storage
 
 Single-machine defaults:
@@ -352,6 +431,21 @@ Use backups before bigger testing sessions or repo updates:
 .\scripts\backup-local-dev.ps1
 ```
 
+Verify latest backup:
+
+```powershell
+.\scripts\verify-local-backup.ps1
+```
+
+Dry-run cleanup of old upload files:
+
+```powershell
+.\scripts\cleanup-local-test-data.ps1 -OlderThanDays 14
+```
+
+Destructive cleanup requires `-Execute`. The cleanup script currently skips
+database record cleanup and removes old upload files only.
+
 ## Verification
 
 Run tests:
@@ -363,7 +457,7 @@ Run tests:
 Recent known-good result:
 
 ```text
-55 passed
+63 passed
 ```
 
 Run mobile queue smoke test:
@@ -381,6 +475,18 @@ Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
 Invoke-RestMethod http://192.168.20.40:8000/api/v1/health
 ```
 
+Operational status check:
+
+```powershell
+Invoke-RestMethod `
+  -Headers @{"X-PhotoFlow-Api-Key"="<shared staging key>"} `
+  http://192.168.20.40:8000/api/v1/status
+```
+
+The smoke script now checks health, status diagnostics, allowed upload,
+unsupported content type rejection, idempotent retries, manifest fetch, and file
+download.
+
 ## Coding Guidelines
 
 - Keep changes small and easy to reason about.
@@ -389,6 +495,8 @@ Invoke-RestMethod http://192.168.20.40:8000/api/v1/health
 - Keep response models explicit.
 - Keep Windows/LAN development ergonomic.
 - Add tests for mobile contract changes.
+- Keep operational scripts safe by default; destructive actions need explicit
+  flags.
 - Keep `README.md`, `MOBILE_TESTING.md`, `context.md`, and this file aligned
   when the mobile-facing contract changes.
 - Do not commit `.env`, secrets, databases, uploads, or backups.
@@ -401,8 +509,38 @@ Invoke-RestMethod http://192.168.20.40:8000/api/v1/health
 - Do not require `device_id` for barcode-level retrieval.
 - Do require `venue_id` for barcode-level retrieval.
 - Do not protect health checks with the API key.
+- Do not remove API-key protection from status endpoints when
+  `PHOTOFLOW_API_KEY` is configured.
 - Do not delete local/LAN databases or uploads unless explicitly asked.
 - Do not add cloud deployment, object storage, or full auth unless requested.
+- Do not weaken upload validation or retry/idempotency behavior.
+
+## Phase 3 In Progress
+
+Phase 3, Real-World LAN Simulation and Debug Visibility, has been implemented
+locally on top of the Phase 2 baseline and is awaiting commit/push, LAN pull,
+backend restart, and LAN simulation validation.
+
+Local Phase 3 validation:
+
+```text
+pytest: 72 passed
+PowerShell syntax check: OK
+```
+
+Phase 3 adds:
+
+- protected `/api/v1/debug/*` JSON inspection endpoints
+- upload `X-Request-ID` support and request ID lifecycle logging
+- multi-device same-barcode simulation script
+- retry/failure simulation script
+- long-run LAN validation script
+- Phase 3 pytest coverage
+- Phase 3 acceptance checklist
+
+After these changes are pushed, pull them on `192.168.20.40`, fully restart the
+backend process, run pytest on the LAN host, and then run the Phase 3 simulation
+scripts against `http://192.168.20.40:8000/api/v1`.
 
 ## Near-Term Development Direction
 
@@ -411,6 +549,16 @@ Likely next work:
 - Continue PhotoFlow Mobile testing against `192.168.20.40`.
 - Tighten backend behavior around real mobile queue edge cases.
 - Add tests for any failures found during LAN testing.
+- Use `/api/v1/status` and the smoke script for first-pass diagnostics before
+  deeper debugging.
+- Use `/api/v1/debug/*` for JSON inspection after Phase 3 is deployed.
 - Keep the API contract stable before public cloud testing.
 - Defer PostgreSQL/object storage/cloud hosting until LAN development proves the
   capture/upload contract.
+
+Known housekeeping:
+
+- On the LAN host, `deploy-lan.ps1` is currently untracked.
+- On the LAN host, an earlier `start-lan.ps1` tweak was saved in `stash@{0}`;
+  review before applying because the committed Phase 2 script already includes
+  startup validation.
