@@ -14,6 +14,10 @@ if ($DeviceCount -lt 1) { throw "DeviceCount must be at least 1." }
 if ($PhotosPerDevice -lt 1) { throw "PhotosPerDevice must be at least 1." }
 
 $RunId = Get-Date -Format "yyyyMMddHHmmss"
+$EffectiveSessionKey = $SessionKey
+if ($SessionKey -eq "PHASE3-SIM-001") {
+    $EffectiveSessionKey = "$SessionKey-$RunId"
+}
 $StationNames = @(
     "Main Gate Sim",
     "Panda Encounter Sim",
@@ -77,7 +81,7 @@ function Invoke-Upload {
         "-X", "POST",
         "$BaseUrl/photos/upload",
         "-H", "X-Request-ID: $($Task.RequestId)",
-        "-F", "session_key=$SessionKey",
+        "-F", "session_key=$EffectiveSessionKey",
         "-F", "device_id=$($Task.DeviceId)",
         "-F", "capture_code=$($Task.CaptureCode)",
         "-F", "capture_sequence=$($Task.Sequence)",
@@ -148,7 +152,10 @@ function Invoke-UploadJob {
 Write-Host "PhotoFlow Phase 3 Multi-Device Simulation"
 Write-Host ""
 Write-Host "Base URL: $BaseUrl"
-Write-Host "Session Key: $SessionKey"
+Write-Host "Session Key: $EffectiveSessionKey"
+if ($EffectiveSessionKey -ne $SessionKey) {
+    Write-Host "Requested Session Key: $SessionKey"
+}
 Write-Host "Devices: $DeviceCount"
 Write-Host "Photos per device: $PhotosPerDevice"
 Write-Host "Concurrent: $(if ($Concurrent) { 'yes' } else { 'no' })"
@@ -188,11 +195,11 @@ Write-Host "Registered devices: $($devices.Count)"
 
 $sessionsUpserted = 0
 foreach ($device in $devices) {
-    $payloadPath = New-TempJsonFile -Name "$SessionKey-$($device.device_id)-session.json" -Payload @{
+    $payloadPath = New-TempJsonFile -Name "$EffectiveSessionKey-$($device.device_id)-session.json" -Payload @{
         device_id = $device.device_id
-        session_key = $SessionKey
+        session_key = $EffectiveSessionKey
         session_key_type = "barcode"
-        display_label = $SessionKey
+        display_label = $EffectiveSessionKey
     }
 
     Invoke-CurlJson `
@@ -210,7 +217,7 @@ $tasks = @()
 foreach ($device in $devices) {
     for ($photoIndex = 1; $photoIndex -le $PhotosPerDevice; $photoIndex++) {
         $stationName = $device.station_name
-        $captureCode = "$SessionKey-device-$($device.device_id)-photo-$photoIndex"
+        $captureCode = "$EffectiveSessionKey-device-$($device.device_id)-photo-$photoIndex"
         $imagePath = Join-Path ([System.IO.Path]::GetTempPath()) "$captureCode.jpg"
         [System.IO.File]::WriteAllBytes(
             $imagePath,
@@ -234,7 +241,7 @@ $uploadResults = @()
 if ($Concurrent) {
     $jobs = @()
     foreach ($task in $tasks) {
-        $jobs += Invoke-UploadJob -Task $task -TargetBaseUrl $BaseUrl -TargetApiKey $ApiKey -TargetSessionKey $SessionKey
+        $jobs += Invoke-UploadJob -Task $task -TargetBaseUrl $BaseUrl -TargetApiKey $ApiKey -TargetSessionKey $EffectiveSessionKey
     }
     $uploadResults = @(Receive-Job -Job $jobs -Wait -AutoRemoveJob)
 } else {
@@ -259,7 +266,7 @@ $retryUploads = @($uploadResults | Where-Object { $_.StatusCode -eq 200 }).Count
 Write-Host "Uploads completed: $completedUploads"
 Write-Host "Upload retries detected: $retryUploads"
 
-$manifest = Invoke-CurlJson -Arguments @("$BaseUrl/sessions/by-code/$SessionKey/manifest?venue_id=1")
+$manifest = Invoke-CurlJson -Arguments @("$BaseUrl/sessions/by-code/$EffectiveSessionKey/manifest?venue_id=1")
 $expectedPhotoCount = $DeviceCount * $PhotosPerDevice
 $fileUrlsExist = @($manifest.Body.photos | Where-Object { -not $_.file_url }).Count -eq 0
 $sequenceDiagnosticsPresent = $null -ne $manifest.Body.sequence_collisions -and $null -ne $manifest.Body.sequence_gaps
