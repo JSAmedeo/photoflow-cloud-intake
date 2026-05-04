@@ -110,8 +110,11 @@ function Invoke-UploadJob {
     Start-Job -ArgumentList $Task, $TargetBaseUrl, $TargetApiKey, $TargetSessionKey -ScriptBlock {
         param($Task, $TargetBaseUrl, $TargetApiKey, $TargetSessionKey)
 
-        $curlArguments = @(
-            "-sS", "-w", "`n%{http_code}",
+        $curlArguments = @("-sS", "-w", "`n%{http_code}")
+        if ($TargetApiKey) {
+            $curlArguments += @("-H", "X-PhotoFlow-Api-Key: $TargetApiKey")
+        }
+        $curlArguments += @(
             "-X", "POST",
             "$TargetBaseUrl/photos/upload",
             "-H", "X-Request-ID: $($Task.RequestId)",
@@ -128,9 +131,6 @@ function Invoke-UploadJob {
             "-F", "station_name=$($Task.StationName)",
             "-F", "file=@$($Task.FilePath);type=image/jpeg"
         )
-        if ($TargetApiKey) {
-            $curlArguments = @("-sS", "-w", "`n%{http_code}", "-H", "X-PhotoFlow-Api-Key: $TargetApiKey") + $curlArguments[2..($curlArguments.Count - 1)]
-        }
 
         $output = & curl.exe @curlArguments
         if ($LASTEXITCODE -ne 0) {
