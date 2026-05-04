@@ -69,6 +69,9 @@ network adapters, you can pass the server IP explicitly:
 ```
 
 See [MOBILE_TESTING.md](MOBILE_TESTING.md) for the full real-device checklist.
+The locked Phase 1 mobile endpoint contract is documented in
+[MOBILE_API_CONTRACT.md](MOBILE_API_CONTRACT.md), with release readiness tracked
+in [PHASE_1_ACCEPTANCE_CHECKLIST.md](PHASE_1_ACCEPTANCE_CHECKLIST.md).
 
 Optional editor tooling:
 

@@ -101,6 +101,19 @@ async def upload_photo(
             detail="Either session_key or session_code is required.",
         )
 
+    device = db.get(Device, device_id)
+    if not device:
+        logger.warning(
+            "Upload rejected: device not found device_id=%s session_code=%s filename=%s",
+            device_id,
+            resolved_session_code,
+            file.filename,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Device {device_id} was not found.",
+        )
+
     session = db.scalar(
         select(PhotoSession).where(
             PhotoSession.device_id == device_id,
@@ -117,19 +130,6 @@ async def upload_photo(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Session {resolved_session_code} was not found for device {device_id}.",
-        )
-
-    device = db.get(Device, device_id)
-    if not device:
-        logger.warning(
-            "Upload rejected: device not found device_id=%s session_code=%s filename=%s",
-            device_id,
-            resolved_session_code,
-            file.filename,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Device {device_id} was not found.",
         )
 
     if file.content_type and not file.content_type.startswith("image/"):

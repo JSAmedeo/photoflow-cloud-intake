@@ -2,6 +2,9 @@
 
 Use this checklist to test PhotoFlow Cloud Intake from a real Android device running PhotoFlow Mobile.
 
+For the locked Phase 1 endpoint contract, see [MOBILE_API_CONTRACT.md](MOBILE_API_CONTRACT.md).
+For release readiness, use [PHASE_1_ACCEPTANCE_CHECKLIST.md](PHASE_1_ACCEPTANCE_CHECKLIST.md).
+
 ## LAN API Address
 
 Development backend LAN IP:
@@ -282,6 +285,14 @@ If the backend has `PHOTOFLOW_API_KEY` configured, pass the same key:
 
 ```powershell
 .\scripts\smoke-mobile-queue.ps1 -ApiKey "your-staging-secret"
+```
+
+LAN staging example:
+
+```powershell
+.\scripts\smoke-mobile-queue.ps1 `
+  -BaseUrl "http://192.168.20.40:8000/api/v1" `
+  -ApiKey "your-staging-secret"
 ```
 
 Run it while the API is already running. It verifies:

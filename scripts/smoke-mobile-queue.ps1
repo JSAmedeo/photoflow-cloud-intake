@@ -1,5 +1,6 @@
 param(
     [string]$BaseUrl = "http://127.0.0.1:8000/api/v1",
+    [string]$SetupCode = "LOCAL-TEST-VENUE",
     [string]$VenueSlug = "local-test-venue",
     [int]$VenueId = 1,
     [string]$SessionKey = "QUEUE-SMOKE-001",
@@ -41,10 +42,40 @@ function Invoke-CurlJson {
     }
 }
 
+function Invoke-CurlBytes {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments,
+
+        [Parameter(Mandatory = $true)]
+        [string]$OutputPath,
+
+        [int[]]$ExpectedStatus = @(200)
+    )
+
+    $curlArguments = @("-sS", "-L", "-w", "%{http_code}", "-o", $OutputPath)
+    if ($ApiKey) {
+        $curlArguments += @("-H", "X-PhotoFlow-Api-Key: $ApiKey")
+    }
+    $curlArguments += $Arguments
+    $statusOutput = & curl.exe @curlArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "curl.exe failed with exit code $LASTEXITCODE"
+    }
+
+    $statusCode = [int]$statusOutput
+    if ($ExpectedStatus -notcontains $statusCode) {
+        throw "Expected HTTP $($ExpectedStatus -join ' or '), got $statusCode"
+    }
+
+    return $statusCode
+}
+
 Write-Host "PhotoFlow mobile queue smoke test"
 Write-Host "API:     $BaseUrl"
 Write-Host "Session: $SessionKey"
 Write-Host "Device:  $DeviceUuid"
+Write-Host "Setup:   $SetupCode"
 Write-Host "API key: $(if ($ApiKey) { 'configured' } else { 'not configured' })"
 Write-Host ""
 
@@ -52,16 +83,19 @@ $health = Invoke-CurlJson -Arguments @("$BaseUrl/health")
 Write-Host "Health: $($health.Body.status)"
 
 $devicePayload = @{
-    venue_slug = $VenueSlug
+    setup_code = $SetupCode
     device_uuid = $DeviceUuid
     display_name = "Queue Smoke Device"
+    app_version = "smoke-test"
+    device_model = "PowerShell"
+    android_version = "n/a"
     station_name = "Queue Smoke"
 } | ConvertTo-Json -Compress
 
 $deviceResponse = Invoke-CurlJson `
     -Arguments @(
         "-X", "POST",
-        "$BaseUrl/devices/register",
+        "$BaseUrl/devices/register-with-setup-code",
         "-H", "Content-Type: application/json",
         "-d", $devicePayload
     ) `
@@ -103,6 +137,11 @@ $firstUpload = Invoke-CurlJson `
         "-F", "sort_order=1",
         "-F", "idempotency_key=$idempotencyKey",
         "-F", "local_photo_id=$localPhotoId",
+        "-F", "app_version=smoke-test",
+        "-F", "device_model=PowerShell",
+        "-F", "android_version=n/a",
+        "-F", "station_name=Queue Smoke",
+        "-F", "upload_source_path=$tempImagePath",
         "-F", "file=@$tempImagePath;type=image/jpeg"
     ) `
     -ExpectedStatus @(201)
@@ -138,12 +177,27 @@ Write-Host "Local photo retry: status=$($localPhotoRetry.StatusCode) photo_uid=$
 $manifest = Invoke-CurlJson -Arguments @("$BaseUrl/sessions/by-code/$SessionKey/manifest?venue_id=$VenueId")
 Write-Host "Manifest photo count: $($manifest.Body.photo_count)"
 
+$fileUrl = $manifest.Body.photos[0].file_url
+if ($fileUrl.StartsWith("/")) {
+    $baseUri = [System.Uri]$BaseUrl
+    $rootUrl = "$($baseUri.Scheme)://$($baseUri.Authority)"
+    $fileUrl = "$rootUrl$fileUrl"
+}
+
+$downloadPath = Join-Path ([System.IO.Path]::GetTempPath()) "$SessionKey-smoke-download.jpg"
+$fileStatus = Invoke-CurlBytes -Arguments @($fileUrl) -OutputPath $downloadPath
+Write-Host "Photo file retrieval: status=$fileStatus"
+$expectedBytes = [System.Text.Encoding]::UTF8.GetBytes("image bytes")
+$downloadedBytes = [System.IO.File]::ReadAllBytes($downloadPath)
+
 if (
     $idempotencyRetry.Body.photo_uid -ne $firstUpload.Body.photo_uid -or
     $localPhotoRetry.Body.photo_uid -ne $firstUpload.Body.photo_uid -or
-    $manifest.Body.photo_count -ne 1
+    $manifest.Body.photo_count -ne 1 -or
+    $manifest.Body.photos[0].photo_uid -ne $firstUpload.Body.photo_uid -or
+    [System.Convert]::ToBase64String($downloadedBytes) -ne [System.Convert]::ToBase64String($expectedBytes)
 ) {
-    throw "Queue smoke test failed: retries did not reuse the original photo."
+    throw "Queue smoke test failed: retries, manifest, or file retrieval did not match the original photo."
 }
 
 Write-Host ""
