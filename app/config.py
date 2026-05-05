@@ -17,6 +17,7 @@ class Settings(BaseSettings):
 
     app_name: str = "PhotoFlow Cloud Intake"
     environment: str = "local-lan"
+    app_version: str = "0.5.0-lan"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     default_venue_id: int = 1

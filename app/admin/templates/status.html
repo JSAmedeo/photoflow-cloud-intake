@@ -23,6 +23,14 @@
     <dt>Environment</dt><dd>{{ status.environment }}</dd>
     <dt>API Base URL</dt><dd>{{ status.api_base_url }}</dd>
   </dl>
+  <h2>Build</h2>
+  <dl>
+    <dt>App Version</dt><dd>{{ status.build.app_version }}</dd>
+    <dt>Git Commit</dt><dd>{{ status.build.git_commit }}</dd>
+    <dt>Git Branch</dt><dd>{{ status.build.git_branch }}</dd>
+    <dt>Startup Time</dt><dd>{{ status.build.startup_time }}</dd>
+    <dt>Python Version</dt><dd>{{ status.build.python_version }}</dd>
+  </dl>
   <h2>Database</h2>
   <dl>
     <dt>Database URL</dt><dd>{{ status.database.database_url_safe }}</dd>

@@ -354,7 +354,7 @@ Multi-device same-barcode simulation:
 ```powershell
 .\scripts\simulate-multi-device-uploads.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -SetupCode "LOCAL-TEST-VENUE" `
   -DeviceCount 3 `
   -PhotosPerDevice 10 `
@@ -367,7 +367,7 @@ Retry and failure simulation:
 ```powershell
 .\scripts\simulate-upload-retries.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -SetupCode "LOCAL-TEST-VENUE" `
   -SessionKey "PHASE3-RETRY-001"
 ```
@@ -377,7 +377,7 @@ Long-run LAN validation:
 ```powershell
 .\scripts\long-run-lan-validation.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -SetupCode "LOCAL-TEST-VENUE" `
   -DurationMinutes 30 `
   -IntervalSeconds 60 `
@@ -388,7 +388,7 @@ Long-run LAN validation:
 Debug endpoints are JSON-only and protected by the API-key guard:
 
 ```powershell
-$headers = @{ "X-PhotoFlow-Api-Key" = "testkey-2026" }
+$headers = @{ "X-PhotoFlow-Api-Key" = "<shared staging key>" }
 Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/recent-uploads?limit=25" -Headers $headers
 Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/recent-sessions?limit=25" -Headers $headers
 Invoke-RestMethod "http://192.168.20.40:8000/api/v1/debug/session/PHASE3-SIM-001?venue_id=1" -Headers $headers
@@ -403,7 +403,7 @@ It is not a customer-facing dashboard and does not include edit/delete actions.
 When the LAN backend has `PHOTOFLOW_API_KEY` configured, start at:
 
 ```text
-http://192.168.20.40:8000/admin?api_key=testkey-2026
+http://192.168.20.40:8000/admin?api_key=<shared staging key>
 ```
 
 After that first request, the browser receives a short-lived HTTP-only cookie

@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models import Device, Photo, Venue
 from app.models import Session as PhotoSession
 from app.schemas import (
+    BuildMetadataResponse,
     StatusActivityResponse,
     StatusCountsResponse,
     StatusDatabaseResponse,
@@ -18,6 +19,7 @@ from app.schemas import (
     StatusStorageResponse,
 )
 from app.security import require_api_key
+from app.services.build_info import get_build_metadata
 from app.services.diagnostics import (
     get_storage_diagnostics,
     safe_database_url,
@@ -47,6 +49,7 @@ def get_status(db: Session = Depends(get_db)) -> StatusResponse:
         service=settings.app_name,
         environment=settings.environment,
         api_base_url=build_api_base_url(),
+        build=BuildMetadataResponse(**get_build_metadata()),
         database=StatusDatabaseResponse(
             database_url_safe=safe_database_url(settings.database_url),
             database_exists=database_path.exists() if database_path else False,

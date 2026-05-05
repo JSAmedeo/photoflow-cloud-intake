@@ -37,11 +37,20 @@ class StatusActivityResponse(BaseModel):
     last_photo_uploaded_at: datetime | None
 
 
+class BuildMetadataResponse(BaseModel):
+    app_version: str
+    git_commit: str
+    git_branch: str
+    startup_time: datetime
+    python_version: str
+
+
 class StatusResponse(BaseModel):
     status: str
     service: str
     environment: str
     api_base_url: str
+    build: BuildMetadataResponse
     database: StatusDatabaseResponse
     storage: StatusStorageResponse
     counts: StatusCountsResponse

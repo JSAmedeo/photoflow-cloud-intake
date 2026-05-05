@@ -136,6 +136,29 @@ Back up local SQLite metadata and uploads:
 .\scripts\backup-local-dev.ps1
 ```
 
+Verify that a backup appears restorable without touching live data:
+
+```powershell
+.\scripts\verify-restore-plan.ps1
+```
+
+Schema migrations are managed with Alembic. See
+[docs/SCHEMA_MIGRATIONS.md](docs/SCHEMA_MIGRATIONS.md). On the LAN host, back
+up first, then run:
+
+```powershell
+.\scripts\migrate-lan.ps1
+```
+
+For LAN update hygiene on `192.168.20.40`, use:
+
+```powershell
+.\scripts\deploy-lan.ps1 -Branch main -RunTests -RunMigrations
+```
+
+The deploy script pulls the latest code, installs requirements, optionally runs
+migrations/tests, and prints the manual restart command.
+
 Inspect a local session manifest from PowerShell:
 
 ```powershell
@@ -147,7 +170,7 @@ Phase 3 LAN simulation helpers target the dedicated LAN backend by default:
 ```powershell
 .\scripts\simulate-multi-device-uploads.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -DeviceCount 3 `
   -PhotosPerDevice 10 `
   -SessionKey "PHASE3-SIM-001" `
@@ -155,12 +178,12 @@ Phase 3 LAN simulation helpers target the dedicated LAN backend by default:
 
 .\scripts\simulate-upload-retries.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -SessionKey "PHASE3-RETRY-001"
 
 .\scripts\long-run-lan-validation.ps1 `
   -BaseUrl "http://192.168.20.40:8000/api/v1" `
-  -ApiKey "testkey-2026" `
+  -ApiKey "<shared staging key>" `
   -DurationMinutes 30 `
   -IntervalSeconds 60
 ```

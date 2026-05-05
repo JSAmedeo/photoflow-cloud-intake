@@ -57,6 +57,48 @@ function Resolve-ProjectPath {
     return Join-Path (Get-Location) $Path
 }
 
+function Get-SafeDatabaseUrl {
+    param([string]$Url)
+
+    if ($Url -match "://.*:.*@") {
+        return ($Url -replace "://([^:]+):([^@]+)@", '://$1:***@')
+    }
+
+    return $Url
+}
+
+function Get-GitValue {
+    param([string[]]$Arguments)
+
+    try {
+        $value = (& git @Arguments 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $value) {
+            return ($value | Select-Object -First 1)
+        }
+    } catch {
+    }
+
+    return "unknown"
+}
+
+function Get-AlembicCurrent {
+    param([string]$PythonPath)
+
+    if (-not (Test-Path "alembic.ini") -or -not (Test-Path $PythonPath)) {
+        return "unavailable"
+    }
+
+    try {
+        $output = (& $PythonPath -m alembic current 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $output) {
+            return ($output -join " ").Trim()
+        }
+    } catch {
+    }
+
+    return "unknown"
+}
+
 Import-DotEnv
 
 if (-not (Test-Path ".env")) {
@@ -80,6 +122,8 @@ $HostName = "0.0.0.0"
 $DatabaseUrl = if ($env:DATABASE_URL) { $env:DATABASE_URL } else { "sqlite:///./photoflow.db" }
 $UploadDir = if ($env:UPLOAD_DIR) { $env:UPLOAD_DIR } else { "uploads" }
 $UploadPath = Resolve-ProjectPath $UploadDir
+$GitCommit = Get-GitValue @("rev-parse", "--short", "HEAD")
+$GitBranch = Get-GitValue @("branch", "--show-current")
 
 if (-not $env:DATABASE_URL) {
     Write-Warning "DATABASE_URL is not set. Using sqlite:///./photoflow.db."
@@ -104,6 +148,18 @@ if (-not (Test-Path $PythonExe)) {
     python -m venv $VenvPath
 }
 
+$PortInUse = Get-NetTCPConnection -LocalPort ([int]$Port) -State Listen -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if ($PortInUse) {
+    Write-Warning "Port $Port is already in use by process id $($PortInUse.OwningProcess). Stop the old backend before starting a new one."
+}
+
+$UvicornProcesses = Get-CimInstance Win32_Process -Filter "name = 'python.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like "*uvicorn*" -and $_.CommandLine -like "*app.main:app*" }
+if ($UvicornProcesses) {
+    Write-Warning "Detected existing Uvicorn Python process ids: $($UvicornProcesses.ProcessId -join ', ')"
+}
+
 Write-Host "Activating virtual environment..."
 . $ActivateScript
 
@@ -118,15 +174,20 @@ Write-Host "Host: $HostName"
 Write-Host "Port: $Port"
 if ($LanIp) {
     Write-Host "LAN URL: http://$LanIp`:$Port/api/v1"
+    Write-Host "Admin: http://$LanIp`:$Port/admin"
     Write-Host "Docs: http://$LanIp`:$Port/docs"
 } else {
     Write-Host "LAN URL: Could not detect a LAN IPv4 address."
+    Write-Host "Admin: http://127.0.0.1:$Port/admin"
     Write-Host "Docs: http://127.0.0.1:$Port/docs"
     Write-Host "Set LAN_IP in .env or run: .\start-lan.ps1 -LanIp <server-ip>"
 }
-Write-Host "Database: $DatabaseUrl"
+Write-Host "Database: $(Get-SafeDatabaseUrl $DatabaseUrl)"
 Write-Host "Upload Dir: $UploadDir"
 Write-Host "API Key Guard: $(if ($env:PHOTOFLOW_API_KEY -or $env:API_KEY) { 'enabled' } else { 'disabled' })"
+Write-Host "Git Commit: $GitCommit"
+Write-Host "Git Branch: $GitBranch"
+Write-Host "Migration Revision: $(Get-AlembicCurrent $PythonExe)"
 if ($LanIpCandidates.Count -gt 1) {
     Write-Host "LAN IPs: $($LanIpCandidates -join ', ')"
 }
