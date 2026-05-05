@@ -3,17 +3,18 @@
 ## Current Status
 
 PhotoFlow Cloud Intake is the local/LAN development backend for the PhotoFlow
-Mobile capture workflow. Phase 2, Operational LAN Hardening, is complete and
-live on the second LAN development machine:
+Mobile capture workflow. Phases 1-4 are complete and the current backend is
+live on the dedicated LAN development machine:
 
 ```text
 LAN backend machine: 192.168.20.40
 Mobile API base URL: http://192.168.20.40:8000/api/v1
-Current Phase 2 commit: 28e9e5cb1299535d8d18027233dc43db156b3232
+Internal admin: http://192.168.20.40:8000/admin
+Current Phase 4 commit: cc9754f Add Stage 4 internal admin view
 ```
 
 The Android app has successfully tested against that second-machine backend.
-The LAN host has pulled the Phase 2 commit, installed requirements, passed the
+The LAN host has pulled the Phase 4 commit, installed requirements, passed the
 full pytest suite, fully stopped the old Uvicorn reload workers, and restarted
 from:
 
@@ -24,10 +25,13 @@ C:\Projects\photoflow-cloud-intake
 Current validated LAN checks:
 
 ```text
-pytest: 63 passed
+pytest: 84 passed
 GET /api/v1/status: 200 OK
 GET /status: present in OpenAPI
 api_base_url: http://192.168.20.40:8000/api/v1
+/admin without auth: 401 Unauthorized
+/admin with shared staging key: 200 OK
+LAN mobile queue smoke test: PASS
 ```
 
 This is now the preferred backend target for continued Android LAN testing.
@@ -36,9 +40,10 @@ Public testing and deployment are still future cloud-hosting work.
 The repo is intended to stay lightweight for now: FastAPI, SQLite, local disk
 uploads, Windows-friendly scripts, and a narrow mobile API contract.
 
-Phase 2 deliberately did not add SaaS infrastructure. There is still no Docker,
-PostgreSQL migration, cloud object storage, Redis, Celery, frontend dashboard,
-user login/JWT auth, billing, image processing, or printing feature work.
+Phase 4 added a minimal internal LAN admin view. The project still deliberately
+does not include SaaS infrastructure: no Docker, PostgreSQL migration, cloud
+object storage, Redis, Celery, customer-facing dashboard, user login/JWT auth,
+billing, image processing, or printing feature work.
 
 ## Product Direction
 
@@ -251,12 +256,18 @@ Behavior:
 
 - If `PHOTOFLOW_API_KEY` is blank, protected routes are open for local-only dev.
 - If `PHOTOFLOW_API_KEY` is set, protected routes require the matching header.
+- Admin browser access may start with `/admin?api_key=<shared staging key>`,
+  which sets a short-lived HTTP-only cookie for LAN-only browsing.
+- The admin cookie can also authenticate same-browser image previews through
+  the existing protected `photo_uid` file endpoint.
 - `GET /api/v1/health` and `GET /health` remain open for connectivity checks.
 - `GET /api/v1/status` and `GET /status` require the key when
   `PHOTOFLOW_API_KEY` is set.
 - `401` means the mobile app is missing the key or using the wrong key.
 
 Implementation lives in `app/security.py` and is wired in `app/main.py`.
+The temporary admin browser flow lives in `app/admin/routes.py`. Do not print
+or expose the configured API key in rendered admin pages.
 
 ## Current API Workflow
 
@@ -300,7 +311,7 @@ The response includes:
 Useful check from the LAN machine or another development machine:
 
 ```powershell
-curl.exe -H "X-PhotoFlow-Api-Key: testkey-2026" `
+curl.exe -H "X-PhotoFlow-Api-Key: <shared staging key>" `
   http://192.168.20.40:8000/api/v1/status
 ```
 
@@ -467,6 +478,41 @@ GET /api/v1/photos/{photo_uid}/file
 
 Prefer `photo_uid` over numeric IDs for file retrieval.
 
+## Internal Admin View
+
+Phase 4 added a minimal read-only internal LAN admin interface for Android and
+backend testing. It is server-rendered with FastAPI/Jinja2 and static CSS. It is
+not a customer-facing SaaS dashboard.
+
+Admin routes:
+
+```text
+GET /admin
+GET /admin/status
+GET /admin/uploads?limit=50
+GET /admin/sessions?limit=50
+GET /admin/sessions/{session_key}?venue_id=1
+GET /admin/devices
+GET /admin/devices/{device_id}
+GET /admin/photos/{photo_uid}
+```
+
+When `PHOTOFLOW_API_KEY` is configured, admin access starts with:
+
+```text
+http://192.168.20.40:8000/admin?api_key=<shared staging key>
+```
+
+The admin key is stored in a short-lived HTTP-only cookie for browser
+navigation. Rendered admin pages must not print or expose the configured API
+key. The same cookie lets browser previews load through the existing protected
+`/api/v1/photos/{photo_uid}/file` endpoint.
+
+Use the admin pages to inspect status diagnostics, recent uploads, recent
+sessions, barcode/session detail, device activity, and photo metadata. The
+admin interface is intentionally read-only; do not add edit/delete actions
+without an explicit future phase request.
+
 ## LAN Development Setup
 
 The second LAN backend machine is now the primary local-network backend:
@@ -563,7 +609,7 @@ Current automated test command:
 Recent known-good result after Phase 1 contract tests:
 
 ```text
-63 passed
+84 passed
 ```
 
 Health and status checks to confirm LAN readiness:
@@ -607,7 +653,7 @@ Do not add these unless explicitly requested:
 - Redis
 - Celery/background workers
 - S3/cloud object storage
-- frontend UI
+- customer-facing frontend UI
 - cloud deployment config
 - image processing
 - QR/barcode generation
@@ -668,10 +714,47 @@ Important Phase 3 script fixes during LAN validation:
 - made the default multi-device simulation session key timestamped to avoid
   stale manifest counts across repeated runs
 
-## Phase 4 Preparation
+## Phase 4 Complete
 
-Phase 4 should start from the current LAN-validated baseline. Continue using
-the locked workflow:
+Phase 4, Minimal Internal Admin View, is complete, pushed, deployed to the LAN
+host, and validated against the dedicated backend at `192.168.20.40`.
+
+Phase 4 commit:
+
+```text
+cc9754f Add Stage 4 internal admin view
+```
+
+Validated Phase 4 results:
+
+```text
+local pytest: 84 passed
+/admin without auth: 401 Unauthorized
+/admin with shared staging key: 200 OK
+/admin/status: 200 OK
+/admin/uploads: 200 OK
+/admin/sessions: 200 OK
+/admin/devices: 200 OK
+rendered admin pages did not expose the configured API key
+LAN mobile queue smoke test: PASS
+```
+
+Phase 4 added:
+
+- read-only FastAPI/Jinja2 admin pages under `/admin`
+- static admin CSS
+- status, uploads, sessions, session detail, devices, device detail, and photo
+  detail pages
+- simple session/device lookup forms
+- temporary LAN-only query-parameter admin auth with short-lived HTTP-only
+  cookie
+- browser preview support through the existing protected `photo_uid` file
+  endpoint
+- Phase 4 pytest coverage
+- Phase 4 acceptance checklist
+- README and mobile testing documentation updates
+
+Continue using the locked workflow:
 
 ```text
 develop locally
@@ -684,15 +767,18 @@ develop locally
 Do not assume the backend is running on the main development machine.
 
 Near-term work should focus on real Android behavior and the next product
-workflow increment while preserving the Phase 1/2/3 capture path:
+workflow increment while preserving the Phase 1/2/3/4 capture and inspection
+path:
 
 - Continue testing PhotoFlow Mobile against `192.168.20.40`.
 - Keep `MOBILE_TESTING.md` aligned with any API contract changes.
 - Add tests for any mobile-driven edge cases found during LAN use.
 - Use `/api/v1/status` for operational diagnostics before debugging by hand.
 - Use `/api/v1/debug/*` for LAN inspection during Android and simulation tests.
+- Use `/admin` for readable LAN inspection during Android/backend testing.
 - Keep the Phase 3 simulation scripts as regression checks before larger
   changes.
+- Keep admin pages read-only and LAN/staging-only.
 - Keep upload validation simple and explicit.
 - Consider Alembic only once schema churn becomes painful.
 - Consider cloud hosting, PostgreSQL, and object storage later.

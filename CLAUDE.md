@@ -13,17 +13,23 @@ as zoos, aquariums, tourist attractions, and encounter stations. The mobile app
 captures DSLR photos during guest sessions and uploads them to this backend.
 
 This repo is currently a **local/LAN development MVP backend**, not a finished
-SaaS platform. Phase 2, Operational LAN Hardening, is complete and live on the
-second LAN development machine at:
+SaaS platform. Phases 1-4 are complete and live on the dedicated LAN
+development machine at:
 
 ```text
 http://192.168.20.40:8000/api/v1
 ```
 
-Current live Phase 2 commit:
+Internal admin is available at:
 
 ```text
-28e9e5cb1299535d8d18027233dc43db156b3232
+http://192.168.20.40:8000/admin
+```
+
+Current live Phase 4 commit:
+
+```text
+cc9754f Add Stage 4 internal admin view
 ```
 
 The Android app has successfully tested against that second-machine backend.
@@ -33,13 +39,16 @@ The LAN host is running from:
 C:\Projects\photoflow-cloud-intake
 ```
 
-Known-good LAN validation after Phase 2:
+Known-good LAN validation after Phase 4:
 
 ```text
-pytest: 63 passed
+pytest: 84 passed
 GET /api/v1/status: 200 OK
 OpenAPI includes /api/v1/status and /status
 api_base_url: http://192.168.20.40:8000/api/v1
+/admin without auth: 401 Unauthorized
+/admin with shared staging key: 200 OK
+LAN mobile queue smoke test: PASS
 ```
 
 ## Architecture Direction
@@ -84,7 +93,7 @@ Avoid adding:
 - Redis
 - Celery/background workers
 - S3/cloud object storage
-- frontend UI
+- customer-facing frontend UI
 - cloud deployment config
 - image processing
 - printing features
@@ -96,6 +105,7 @@ production identity system.
 
 ```text
 app/
+  admin/               Internal read-only LAN admin pages, templates, static CSS
   main.py              FastAPI app, router wiring, API-key dependencies
   config.py            Environment-driven settings
   database.py          SQLAlchemy engine/session setup and tiny SQLite upgrades
@@ -126,6 +136,7 @@ start-lan.ps1
 README.md
 MOBILE_TESTING.md
 context.md
+PHASE_4_ACCEPTANCE_CHECKLIST.md
 ```
 
 `.env` is intentionally ignored and must not be committed.
@@ -170,6 +181,10 @@ Rules:
 
 - Blank `PHOTOFLOW_API_KEY` means protected routes are open for local-only dev.
 - Non-blank `PHOTOFLOW_API_KEY` requires the matching request header.
+- Admin browser access may start with `/admin?api_key=<shared staging key>`,
+  which sets a short-lived HTTP-only cookie for LAN-only browsing.
+- The admin cookie can also authenticate same-browser image previews through
+  the existing protected `photo_uid` file endpoint.
 - Health checks stay open.
 - Status endpoints are protected when the API key is configured.
 - `401` means the mobile app's API key is missing or wrong.
@@ -178,9 +193,12 @@ Implementation:
 
 - `app/config.py` defines `api_key`.
 - `app/security.py` defines `require_api_key`.
-- `app/main.py` attaches the dependency to mobile/protected routers.
+- `app/admin/routes.py` defines the temporary admin cookie flow.
+- `app/main.py` attaches the dependency to mobile/protected routers and mounts
+  the internal admin routes/static files.
 
 Do not accidentally protect health checks; mobile uses them for connectivity.
+Do not print or expose the configured API key in rendered admin pages.
 
 ## Current API Behavior
 
@@ -364,6 +382,41 @@ GET /api/v1/photos/{photo_uid}/file
 Returns local image bytes using `FileResponse`. Numeric photo IDs may still work
 as compatibility fallback, but new usage should prefer `photo_uid`.
 
+## Internal Admin View
+
+Phase 4 added a minimal read-only internal LAN admin interface for Android and
+backend testing. It is server-rendered with FastAPI/Jinja2 and static CSS. It is
+not a customer-facing SaaS dashboard.
+
+Admin routes:
+
+```text
+GET /admin
+GET /admin/status
+GET /admin/uploads?limit=50
+GET /admin/sessions?limit=50
+GET /admin/sessions/{session_key}?venue_id=1
+GET /admin/devices
+GET /admin/devices/{device_id}
+GET /admin/photos/{photo_uid}
+```
+
+When `PHOTOFLOW_API_KEY` is configured, admin access starts with:
+
+```text
+http://192.168.20.40:8000/admin?api_key=<shared staging key>
+```
+
+The admin key is stored in a short-lived HTTP-only cookie for browser
+navigation. Rendered admin pages must not print or expose the configured API
+key. The same cookie lets browser previews load through the existing protected
+`/api/v1/photos/{photo_uid}/file` endpoint.
+
+Use the admin pages to inspect status diagnostics, recent uploads, recent
+sessions, barcode/session detail, device activity, and photo metadata. The
+admin interface is intentionally read-only; do not add edit/delete actions
+without an explicit future phase request.
+
 ## LAN Development State
 
 The dedicated LAN backend machine is:
@@ -403,7 +456,7 @@ The app has already tested successfully against this target.
 Status check:
 
 ```powershell
-curl.exe -H "X-PhotoFlow-Api-Key: testkey-2026" `
+curl.exe -H "X-PhotoFlow-Api-Key: <shared staging key>" `
   http://192.168.20.40:8000/api/v1/status
 ```
 
@@ -457,7 +510,7 @@ Run tests:
 Recent known-good result:
 
 ```text
-63 passed
+84 passed
 ```
 
 Run mobile queue smoke test:
@@ -568,10 +621,47 @@ Important Phase 3 script fixes during LAN validation:
 - made the default multi-device simulation session key timestamped to avoid
   stale manifest counts across repeated runs
 
-## Phase 4 Preparation
+## Phase 4 Complete
 
-Phase 4 should start from the current LAN-validated baseline. Continue using
-the locked workflow:
+Phase 4, Minimal Internal Admin View, is complete, pushed, deployed to the LAN
+host, and validated against the dedicated backend at `192.168.20.40`.
+
+Phase 4 commit:
+
+```text
+cc9754f Add Stage 4 internal admin view
+```
+
+Validated Phase 4 results:
+
+```text
+local pytest: 84 passed
+/admin without auth: 401 Unauthorized
+/admin with shared staging key: 200 OK
+/admin/status: 200 OK
+/admin/uploads: 200 OK
+/admin/sessions: 200 OK
+/admin/devices: 200 OK
+rendered admin pages did not expose the configured API key
+LAN mobile queue smoke test: PASS
+```
+
+Phase 4 added:
+
+- read-only FastAPI/Jinja2 admin pages under `/admin`
+- static admin CSS
+- status, uploads, sessions, session detail, devices, device detail, and photo
+  detail pages
+- simple session/device lookup forms
+- temporary LAN-only query-parameter admin auth with short-lived HTTP-only
+  cookie
+- browser preview support through the existing protected `photo_uid` file
+  endpoint
+- Phase 4 pytest coverage
+- Phase 4 acceptance checklist
+- README and mobile testing documentation updates
+
+Continue using the locked workflow:
 
 ```text
 develop locally
@@ -591,8 +681,10 @@ Likely next work:
 - Use `/api/v1/status` and the smoke script for first-pass diagnostics before
   deeper debugging.
 - Use `/api/v1/debug/*` for JSON inspection during Android and simulation tests.
+- Use `/admin` for readable LAN inspection during Android/backend testing.
 - Keep the Phase 3 simulation scripts as regression checks before larger
   changes.
+- Keep admin pages read-only and LAN/staging-only.
 - Keep the API contract stable before public cloud testing.
 - Defer PostgreSQL/object storage/cloud hosting until LAN development proves the
   capture/upload contract.
