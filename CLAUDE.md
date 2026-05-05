@@ -13,7 +13,7 @@ as zoos, aquariums, tourist attractions, and encounter stations. The mobile app
 captures DSLR photos during guest sessions and uploads them to this backend.
 
 This repo is currently a **local/LAN development MVP backend**, not a finished
-SaaS platform. Phases 1-4 are complete and live on the dedicated LAN
+SaaS platform. Phases 1-5 are complete and live on the dedicated LAN
 development machine at:
 
 ```text
@@ -26,10 +26,16 @@ Internal admin is available at:
 http://192.168.20.40:8000/admin
 ```
 
-Current live Phase 4 commit:
+Current live Phase 5 commit:
 
 ```text
-cc9754f Add Stage 4 internal admin view
+ab50a1e Add Phase 5 schema and LAN deployment hygiene
+```
+
+Current schema revision:
+
+```text
+20260505_0001 (head)
 ```
 
 The Android app has successfully tested against that second-machine backend.
@@ -39,15 +45,18 @@ The LAN host is running from:
 C:\Projects\photoflow-cloud-intake
 ```
 
-Known-good LAN validation after Phase 4:
+Known-good LAN validation after Phase 5:
 
 ```text
-pytest: 84 passed
+pytest: 92 passed
 GET /api/v1/status: 200 OK
 OpenAPI includes /api/v1/status and /status
 api_base_url: http://192.168.20.40:8000/api/v1
 /admin without auth: 401 Unauthorized
 /admin with shared staging key: 200 OK
+Alembic migration: PASS, revision 20260505_0001 (head)
+backup verification: PASS
+restore-plan verification: PASS
 LAN mobile queue smoke test: PASS
 ```
 
@@ -119,13 +128,21 @@ app/
     status.py          LAN operational diagnostics
     venues.py          Venue list/create endpoints
   services/
+    build_info.py      Build/version metadata for status and admin views
     diagnostics.py     Storage/database/status diagnostics helpers
     storage.py         Local disk upload boundary
+alembic/               Alembic migration environment and versions
+docs/
+  LAN_ENVIRONMENT.md
+  SCHEMA_MIGRATIONS.md
 uploads/               Local uploaded image files for single-machine dev
 scripts/
   backup-local-dev.ps1 SQLite/uploads backup helper
   cleanup-local-test-data.ps1 Safe dry-run cleanup helper for old uploads
+  deploy-lan.ps1       LAN host pull/install/test/migration helper
+  migrate-lan.ps1      Safe Alembic migration helper for the LAN host
   verify-local-backup.ps1 Backup verification helper
+  verify-restore-plan.ps1 Non-destructive restore confidence helper
   reset-local-dev.ps1  Local destructive reset helper
   smoke-mobile-queue.ps1 LAN/mobile queue contract smoke test
 requirements.txt
@@ -137,6 +154,7 @@ README.md
 MOBILE_TESTING.md
 context.md
 PHASE_4_ACCEPTANCE_CHECKLIST.md
+PHASE_5_ACCEPTANCE_CHECKLIST.md
 ```
 
 `.env` is intentionally ignored and must not be committed.
@@ -230,12 +248,15 @@ The response includes:
 - disk total/used/free bytes
 - venue/device/session/photo counts
 - last device/session/photo activity timestamps
+- build metadata: app version, git commit, git branch, startup time, Python
+  version
 - warning messages, including low disk space
 
 Relevant config:
 
 ```text
 MIN_FREE_DISK_MB=1024
+APP_VERSION=0.5.0-lan
 ```
 
 ### Venues
@@ -478,6 +499,62 @@ UPLOAD_DIR=C:/PhotoFlowData/uploads
 
 Keep LAN test data outside the git working tree.
 
+## Schema And Deployment Hygiene
+
+Phase 5 added Alembic for controlled schema evolution while preserving the
+current SQLite LAN workflow.
+
+Important files:
+
+```text
+alembic.ini
+alembic/env.py
+alembic/versions/20260505_0001_initial_schema.py
+docs/SCHEMA_MIGRATIONS.md
+docs/LAN_ENVIRONMENT.md
+scripts/migrate-lan.ps1
+scripts/deploy-lan.ps1
+scripts/verify-restore-plan.ps1
+PHASE_5_ACCEPTANCE_CHECKLIST.md
+```
+
+Current schema revision:
+
+```text
+20260505_0001 (head)
+```
+
+Preferred LAN migration sequence:
+
+```powershell
+.\scripts\backup-local-dev.ps1
+.\scripts\migrate-lan.ps1
+.\scripts\verify-local-backup.ps1
+.\scripts\verify-restore-plan.ps1
+```
+
+The initial migration is intentionally safe for existing SQLite data. It can
+create the current schema for an empty database and does not drop or recreate
+the live LAN database.
+
+`Base.metadata.create_all()` still runs at startup for local compatibility, but
+Alembic migrations are now the preferred path for intentional schema changes.
+
+The status/admin build metadata now includes:
+
+```text
+app_version
+git_commit
+git_branch
+startup_time
+python_version
+environment
+```
+
+`start-lan.ps1` now reports LAN/admin/docs URLs, safe database URL, upload
+directory, API-key guard status, git commit/branch, migration revision, and
+port/stale Uvicorn warnings.
+
 Use backups before bigger testing sessions or repo updates:
 
 ```powershell
@@ -510,7 +587,7 @@ Run tests:
 Recent known-good result:
 
 ```text
-84 passed
+92 passed
 ```
 
 Run mobile queue smoke test:
@@ -661,6 +738,46 @@ Phase 4 added:
 - Phase 4 acceptance checklist
 - README and mobile testing documentation updates
 
+## Phase 5 Complete
+
+Phase 5, Schema Management and Deployment Hygiene, is complete, pushed,
+deployed to the LAN host, migrated, and validated against the dedicated backend
+at `192.168.20.40`.
+
+Phase 5 commit:
+
+```text
+ab50a1e Add Phase 5 schema and LAN deployment hygiene
+```
+
+Validated Phase 5 results:
+
+```text
+local pytest: 92 passed
+LAN host pytest: 92 passed
+backup-local-dev.ps1: PASS
+migrate-lan.ps1: PASS
+final Alembic revision: 20260505_0001 (head)
+verify-local-backup.ps1: PASS
+verify-restore-plan.ps1: PASS
+restore verification counts: venues=1, devices=83, sessions=76, photos=233
+LAN mobile queue smoke test: PASS
+```
+
+Phase 5 added:
+
+- Alembic migration support
+- safe initial SQLite baseline migration
+- `scripts/migrate-lan.ps1`
+- `scripts/deploy-lan.ps1`
+- `scripts/verify-restore-plan.ps1`
+- build/version metadata in status JSON and admin pages
+- clearer `start-lan.ps1` startup diagnostics
+- LAN environment documentation
+- schema migration documentation
+- Phase 5 pytest coverage
+- Phase 5 acceptance checklist
+
 Continue using the locked workflow:
 
 ```text
@@ -682,6 +799,10 @@ Likely next work:
   deeper debugging.
 - Use `/api/v1/debug/*` for JSON inspection during Android and simulation tests.
 - Use `/admin` for readable LAN inspection during Android/backend testing.
+- Use Alembic migrations for intentional schema changes.
+- Back up the LAN database before migrations or larger test sessions.
+- Use restore-plan verification to confirm backups remain usable without
+  touching live data.
 - Keep the Phase 3 simulation scripts as regression checks before larger
   changes.
 - Keep admin pages read-only and LAN/staging-only.
@@ -691,7 +812,6 @@ Likely next work:
 
 Known housekeeping:
 
-- On the LAN host, `deploy-lan.ps1` is currently untracked.
 - On the LAN host, an earlier `start-lan.ps1` tweak was saved in `stash@{0}`;
-  review before applying because the committed Phase 2 script already includes
-  startup validation.
+  review before applying because the committed scripts now include startup
+  validation and Phase 5 diagnostics.
