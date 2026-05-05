@@ -25,7 +25,7 @@ function Import-DotEnv {
         $name, $value = $line.Split("=", 2)
         $name = $name.Trim()
         $value = $value.Trim().Trim('"').Trim("'")
-        if ($name -and -not [Environment]::GetEnvironmentVariable($name, "Process")) {
+        if ($name) {
             [Environment]::SetEnvironmentVariable($name, $value, "Process")
         }
     }
@@ -185,6 +185,10 @@ if ($LanIp) {
 Write-Host "Database: $(Get-SafeDatabaseUrl $DatabaseUrl)"
 Write-Host "Upload Dir: $UploadDir"
 Write-Host "API Key Guard: $(if ($env:PHOTOFLOW_API_KEY -or $env:API_KEY) { 'enabled' } else { 'disabled' })"
+Write-Host "Environment: $(if ($env:ENVIRONMENT) { $env:ENVIRONMENT } else { 'local-dev' })"
+Write-Host "Storage Backend: $(if ($env:STORAGE_BACKEND) { $env:STORAGE_BACKEND } else { 'local' })"
+Write-Host "Database Backend: $(if ($env:DATABASE_BACKEND) { $env:DATABASE_BACKEND } else { 'sqlite' })"
+Write-Host "Auth Mode: $(if ($env:AUTH_MODE) { $env:AUTH_MODE } else { 'api-key' })"
 Write-Host "Git Commit: $GitCommit"
 Write-Host "Git Branch: $GitBranch"
 Write-Host "Migration Revision: $(Get-AlembicCurrent $PythonExe)"
