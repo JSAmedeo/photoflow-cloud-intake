@@ -1,7 +1,9 @@
 # Schema Migrations
 
 PhotoFlow Cloud Intake uses Alembic for controlled schema changes starting in
-Phase 5. SQLite remains the local and LAN database for now.
+Phase 5. SQLite remains the local and LAN database for now. Phase 6 adds a
+`DATABASE_BACKEND=sqlite` profile value, but it does not add PostgreSQL runtime
+support.
 
 ## Current Setup
 
@@ -16,6 +18,10 @@ alembic/
 
 `alembic/env.py` reads the same `DATABASE_URL` as the FastAPI app through
 `app.config.get_settings()`, including values from `.env`.
+
+Leave `DATABASE_BACKEND=sqlite` for local and LAN use. `DATABASE_BACKEND=postgres`
+fails clearly until a future PostgreSQL migration is intentionally implemented
+and tested.
 
 The initial migration is intentionally safe for the existing LAN SQLite
 database. It creates missing tables for empty databases but does not drop or
@@ -75,6 +81,10 @@ Then apply and test locally:
 - Do not commit `.env`, databases, uploads, backups, or secrets.
 - Do not use migrations as a reason to move to PostgreSQL or cloud hosting in
   this phase.
+
+Future PostgreSQL work should include migration testing, SQLite-to-PostgreSQL
+data movement, index review, concurrency validation, and backup/restore
+planning before changing the LAN runtime.
 
 `Base.metadata.create_all()` still runs at startup for local compatibility, but
 Alembic migrations are now the preferred path for intentional schema changes.

@@ -104,6 +104,34 @@ Expected status codes:
 500 backend process is unhealthy
 ```
 
+## GET /status
+
+Purpose: protected operational diagnostics for LAN testing. Mobile does not
+need this for the normal upload queue, but it is useful for support checks.
+
+Response includes safe runtime profile fields:
+
+```json
+{
+  "status": "ok",
+  "runtime": {
+    "environment": "lan",
+    "storage_backend": "local",
+    "database_backend": "sqlite",
+    "auth_mode": "api-key"
+  }
+}
+```
+
+Secrets such as `PHOTOFLOW_API_KEY` are never returned.
+
+Expected status codes:
+
+```text
+200 diagnostics returned
+401 missing/wrong API key when backend is protected
+```
+
 ## POST /devices/register-with-setup-code
 
 Purpose: register this Android capture device against a venue setup code. Re-registering the same `device_uuid` returns the existing device record.

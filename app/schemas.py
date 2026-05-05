@@ -45,10 +45,18 @@ class BuildMetadataResponse(BaseModel):
     python_version: str
 
 
+class RuntimeProfileResponse(BaseModel):
+    environment: str
+    storage_backend: str
+    database_backend: str
+    auth_mode: str
+
+
 class StatusResponse(BaseModel):
     status: str
     service: str
     environment: str
+    runtime: RuntimeProfileResponse
     api_base_url: str
     build: BuildMetadataResponse
     database: StatusDatabaseResponse

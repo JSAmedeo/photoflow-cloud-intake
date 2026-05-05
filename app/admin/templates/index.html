@@ -19,6 +19,7 @@
 <section class="metric-grid">
   <div><span>Status</span><strong>{{ status.status }}</strong></div>
   <div><span>API Base URL</span><strong>{{ status.api_base_url }}</strong></div>
+  <div><span>Runtime</span><strong>{{ status.runtime.environment }} / {{ status.runtime.storage_backend }} / {{ status.runtime.database_backend }} / {{ status.runtime.auth_mode }}</strong></div>
   <div><span>Build</span><strong>{{ status.build.git_branch }} @ {{ status.build.git_commit }}</strong></div>
   <div><span>Photos</span><strong>{{ status.counts.photos }}</strong></div>
   <div><span>Disk Free</span><strong>{{ status.storage.disk_free_bytes | filesizeformat }}</strong></div>

@@ -21,6 +21,9 @@
   <dl>
     <dt>Status</dt><dd>{{ status.status }}</dd>
     <dt>Environment</dt><dd>{{ status.environment }}</dd>
+    <dt>Storage Backend</dt><dd>{{ status.runtime.storage_backend }}</dd>
+    <dt>Database Backend</dt><dd>{{ status.runtime.database_backend }}</dd>
+    <dt>Auth Mode</dt><dd>{{ status.runtime.auth_mode }}</dd>
     <dt>API Base URL</dt><dd>{{ status.api_base_url }}</dd>
   </dl>
   <h2>Build</h2>

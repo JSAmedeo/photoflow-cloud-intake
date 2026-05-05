@@ -29,6 +29,10 @@ DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
 UPLOAD_DIR=C:/PhotoFlowData/uploads
 LAN_IP=192.168.20.40
 PHOTOFLOW_API_KEY=<shared staging key>
+ENVIRONMENT=lan
+STORAGE_BACKEND=local
+DATABASE_BACKEND=sqlite
+AUTH_MODE=api-key
 MAX_UPLOAD_MB=25
 ALLOWED_UPLOAD_CONTENT_TYPES=image/jpeg,image/png,image/webp
 MIN_FREE_DISK_MB=1024
@@ -49,6 +53,14 @@ APP_VERSION=0.5.0-lan
 
 `PHOTOFLOW_API_KEY`: Optional shared staging key for protected routes and admin
 access. Do not commit or print the real value.
+
+`ENVIRONMENT`: Runtime profile. Use `lan` on `192.168.20.40`.
+
+`STORAGE_BACKEND`: Phase 6 supports only `local`. Other values fail clearly.
+
+`DATABASE_BACKEND`: Phase 6 supports only `sqlite`. Other values fail clearly.
+
+`AUTH_MODE`: Phase 6 supports only `api-key`. Other values fail clearly.
 
 `MAX_UPLOAD_MB`: Maximum accepted upload size in megabytes.
 

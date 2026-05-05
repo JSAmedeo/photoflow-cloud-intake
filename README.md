@@ -4,7 +4,7 @@ Local-development MVP backend for the PhotoFlow cloud intake workflow:
 
 Camera -> PhotoFlow Mobile -> Cloud API -> Cloud storage/database
 
-This project intentionally starts small. It provides device registration, barcode-backed session creation, photo upload, SQLite metadata storage, and OpenAPI docs. It does not include authentication, billing, deployment, background jobs, Docker, Redis, S3, or a frontend.
+This project intentionally starts small. It provides device registration, barcode-backed session creation, photo upload, SQLite metadata storage, and OpenAPI docs. It now has Phase 6 service/repository/storage/auth boundaries for future cloud migration, but it does not switch to cloud hosting, PostgreSQL, object storage, billing, Docker, Redis, S3, or a customer-facing frontend.
 
 ## Stack
 
@@ -26,7 +26,9 @@ app/
   models.py            Device, Session, and Photo ORM models
   schemas.py           Pydantic request/response models
   routes/              API routers by feature area
-  services/storage.py  Local upload storage boundary
+  repositories/        Simple database access boundaries
+  services/            Workflow, storage, auth, status, and build services
+  services/storage_service.py  Local upload storage boundary
 uploads/               Local uploaded image files
 scripts/               Local development utilities
 requirements.txt
@@ -222,7 +224,10 @@ Copy `.env.example` to `.env` for local settings. Defaults are mirrored in
 
 ```text
 APP_NAME=PhotoFlow Cloud Intake
-ENVIRONMENT=local
+ENVIRONMENT=local-dev
+STORAGE_BACKEND=local
+DATABASE_BACKEND=sqlite
+AUTH_MODE=api-key
 API_HOST=127.0.0.1
 API_PORT=8000
 DEFAULT_VENUE_ID=1
@@ -231,7 +236,14 @@ UPLOAD_DIR=uploads
 PHOTOFLOW_API_KEY=
 ```
 
-The code centralizes database and upload configuration so the MVP can later move from SQLite/local disk to PostgreSQL/object storage with minimal route changes.
+The code centralizes database, upload, auth, and workflow boundaries so the MVP
+can later move from SQLite/local disk/API key to PostgreSQL/object storage and
+stronger auth with minimal route changes. Unsupported future values such as
+`STORAGE_BACKEND=s3`, `DATABASE_BACKEND=postgres`, and `AUTH_MODE=jwt` fail
+clearly at startup for now.
+
+For the Phase 6 migration notes, see
+[docs/CLOUD_READINESS.md](docs/CLOUD_READINESS.md).
 
 For a dedicated LAN development backend, keep durable data outside the git
 working tree:
@@ -239,7 +251,11 @@ working tree:
 ```text
 DATABASE_URL=sqlite:///C:/PhotoFlowData/photoflow.db
 UPLOAD_DIR=C:/PhotoFlowData/uploads
-LAN_IP=192.168.1.50
+LAN_IP=192.168.20.40
+ENVIRONMENT=lan
+STORAGE_BACKEND=local
+DATABASE_BACKEND=sqlite
+AUTH_MODE=api-key
 PHOTOFLOW_API_KEY=your-staging-secret
 ```
 

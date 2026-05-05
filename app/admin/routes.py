@@ -1,7 +1,6 @@
 """Server-rendered internal admin pages for LAN testing."""
 
 from pathlib import Path
-from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import (
@@ -30,6 +29,7 @@ from app.routes.sessions import (
 )
 from app.routes.status import get_status
 from app.security import ADMIN_COOKIE_NAME
+from app.services.auth_service import ApiKeyAuthService
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -44,16 +44,7 @@ def require_admin_access(
     api_key: Annotated[str | None, Query()] = None,
     admin_cookie: Annotated[str | None, Cookie(alias=ADMIN_COOKIE_NAME)] = None,
 ) -> None:
-    expected_api_key = get_settings().api_key
-    if not expected_api_key:
-        return
-
-    provided_key = api_key or admin_cookie
-    if not provided_key or not compare_digest(provided_key, expected_api_key):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid PhotoFlow admin key.",
-        )
+    ApiKeyAuthService(get_settings()).validate_admin_key(api_key, admin_cookie)
 
 
 def render(
@@ -69,9 +60,8 @@ def render(
             **context,
         },
     )
-    expected_api_key = get_settings().api_key
     query_api_key = request.query_params.get("api_key")
-    if expected_api_key and query_api_key and compare_digest(query_api_key, expected_api_key):
+    if ApiKeyAuthService(get_settings()).admin_key_matches(query_api_key):
         template_response.set_cookie(
             key=ADMIN_COOKIE_NAME,
             value=query_api_key,

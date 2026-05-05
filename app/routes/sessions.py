@@ -14,6 +14,11 @@ from app.schemas import (ManifestPhotoResponse, PhotoResponse,
                          SessionCreateRequest, SessionDeviceSummary,
                          SessionManifestResponse, SessionResponse,
                          SessionSummaryResponse)
+from app.config import get_settings
+from app.repositories.session_repository import SessionRepository
+from app.services.manifest_service import ManifestService
+from app.services.session_service import SessionService
+from app.services.storage_service import get_storage_service
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
@@ -143,75 +148,15 @@ def build_session_manifest(
     session_code: str,
     sessions: list[PhotoSession],
 ) -> SessionManifestResponse:
-    summary = build_session_summary(venue_id, session_code, sessions)
-    photos = [photo for session in sessions for photo in session.photos]
-    collision_device_ids_by_sequence = {
-        collision.capture_sequence: collision.device_ids
-        for collision in summary.sequence_collisions
-    }
-    manifest_photos = [
-        ManifestPhotoResponse(
-            photo_id=photo.id,
-            photo_uid=photo.photo_uid,
-            session_id=photo.session_id,
-            session_code=photo.session_code,
-            venue_id=photo.venue_id,
-            venue_slug=photo.venue_slug,
-            device_id=photo.device_id,
-            original_filename=photo.original_filename,
-            capture_code=photo.capture_code,
-            capture_sequence=photo.capture_sequence,
-            custom_label=photo.custom_label,
-            sort_order=photo.sort_order,
-            idempotency_key=photo.idempotency_key,
-            local_photo_id=photo.local_photo_id,
-            upload_source_path=photo.upload_source_path,
-            app_version=photo.app_version,
-            device_model=photo.device_model,
-            android_version=photo.android_version,
-            station_name=photo.station_name,
-            content_type=photo.content_type,
-            uploaded_at=photo.uploaded_at,
-            file_url=f"{PHOTO_FILE_URL_PREFIX}/{photo.photo_uid}/file",
-            has_sequence_collision=(
-                photo.capture_sequence in collision_device_ids_by_sequence
-                if photo.capture_sequence is not None
-                else False
-            ),
-            sequence_collision_device_ids=collision_device_ids_by_sequence.get(
-                photo.capture_sequence or 0,
-                [],
-            ),
-        )
-        for photo in sort_photos_by_capture_sequence(photos)
-    ]
-
-    return SessionManifestResponse(
-        venue_id=summary.venue_id,
-        session_code=summary.session_code,
-        session_key=summary.session_key,
-        backend_session_count=summary.backend_session_count,
-        device_count=summary.device_count,
-        photo_count=summary.photo_count,
-        first_upload_at=summary.first_upload_at,
-        last_upload_at=summary.last_upload_at,
-        devices=summary.devices,
-        sequence_collisions=summary.sequence_collisions,
-        sequence_gaps=summary.sequence_gaps,
-        photos=manifest_photos,
-    )
+    storage_service = get_storage_service(get_settings().upload_dir)
+    return ManifestService(storage_service).get_manifest_by_session_key(venue_id, session_code, sessions)
 
 
 def get_existing_device_session(
     payload: SessionCreateRequest,
     db: Session,
 ) -> PhotoSession | None:
-    return db.scalar(
-        select(PhotoSession).where(
-            PhotoSession.device_id == payload.device_id,
-            PhotoSession.session_code == payload.session_code,
-        )
-    )
+    return SessionRepository(db).get_for_device_key(payload.device_id, payload.session_code)
 
 
 def build_session_from_payload(payload: SessionCreateRequest) -> PhotoSession:
@@ -226,76 +171,17 @@ def build_session_from_payload(payload: SessionCreateRequest) -> PhotoSession:
 
 
 def validate_session_device(payload: SessionCreateRequest, db: Session) -> Device:
-    device = db.get(Device, payload.device_id)
-    if not device:
-        logger.warning("Session creation rejected: missing device_id=%s", payload.device_id)
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Device {payload.device_id} was not found.",
-        )
-
-    return device
+    return SessionService(db).validate_session_device(payload)
 
 
 @router.post("", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 def create_session(payload: SessionCreateRequest, db: Session = Depends(get_db)) -> PhotoSession:
-    validate_session_device(payload, db)
-
-    existing = get_existing_device_session(payload, db)
-    if existing:
-        logger.warning(
-            "Session creation rejected: duplicate device_id=%s session_code=%s",
-            payload.device_id,
-            payload.session_code,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This device already has a session with this barcode.",
-        )
-
-    session = build_session_from_payload(payload)
-    db.add(session)
-    db.commit()
-    db.refresh(session)
-    logger.info(
-        "Created session_id=%s venue_id=%s device_id=%s session_code=%s",
-        session.id,
-        session.venue_id,
-        session.device_id,
-        session.session_code,
-    )
-    return session
+    return SessionService(db).create_session(payload)
 
 
 @router.post("/upsert", response_model=SessionResponse)
 def upsert_session(payload: SessionCreateRequest, db: Session = Depends(get_db)) -> PhotoSession:
-    validate_session_device(payload, db)
-
-    existing = get_existing_device_session(payload, db)
-    if existing:
-        logger.info(
-            "session_upserted status_code=%s session_id=%s venue_id=%s device_id=%s session_key=%s",
-            status.HTTP_200_OK,
-            existing.id,
-            existing.venue_id,
-            existing.device_id,
-            existing.session_code,
-        )
-        return existing
-
-    session = build_session_from_payload(payload)
-    db.add(session)
-    db.commit()
-    db.refresh(session)
-    logger.info(
-        "session_upserted status_code=%s session_id=%s venue_id=%s device_id=%s session_key=%s",
-        status.HTTP_200_OK,
-        session.id,
-        session.venue_id,
-        session.device_id,
-        session.session_code,
-    )
-    return session
+    return SessionService(db).upsert_session(payload)
 
 
 @router.get("/by-code/{session_code}/photos", response_model=list[PhotoResponse])
