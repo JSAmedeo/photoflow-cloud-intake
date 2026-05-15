@@ -1,5 +1,11 @@
 # PhotoFlow Cloud Intake Context
 
+## Handoff Shortcut
+
+Read `CURRENT_STATE.md` first for the concise current commit/runtime/validation
+snapshot. This file keeps the longer project context, domain rules, and phase
+history.
+
 ## Current Status
 
 PhotoFlow Cloud Intake is the local/LAN development backend for the PhotoFlow

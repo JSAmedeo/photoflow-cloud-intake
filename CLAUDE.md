@@ -3,6 +3,12 @@
 Guidance for Claude Code and other coding agents when working in this
 repository.
 
+## Handoff Shortcut
+
+Read `CURRENT_STATE.md` first for the concise current commit/runtime/validation
+snapshot. This file contains durable project guidance, architecture rules, and
+longer context.
+
 ## Project Identity
 
 This project is **PhotoFlow Cloud Intake**, the first backend/cloud component
